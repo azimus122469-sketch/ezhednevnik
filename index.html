@@ -2260,22 +2260,41 @@ function viewSettings(){
   box.appendChild(themeBlock());
 
   const b1=document.createElement("div"); b1.className="block";
-  b1.innerHTML="<h2>Стартовые остатки</h2>";
-  WALLETS.forEach(w=>{
-    b1.innerHTML+='<div class="field"><label for="st_'+w.id+'">'+w.name+'</label>'+
-      '<input id="st_'+w.id+'" inputmode="decimal" value="'+(s.starts[w.id]||0)+'"></div>';
-  });
-  b1.innerHTML+='<div class="hint">С каких сумм начинается отсчёт по каждому кошельку.</div>';
-  const sv=document.createElement("button");
-  sv.className="btn"; sv.textContent="Сохранить";
-  sv.onclick=()=>{
+  const stTotal=WALLETS.reduce((t,w)=>t+toBase(Number(s.starts[w.id]||0),w.cur),0);
+  const hasSt=WALLETS.some(w=>Number(s.starts[w.id]||0)!==0);
+  /* стартовые остатки не висят на виду: свёрнуты в одну строку, а у нового пользователя без записей открыты сразу */
+  const stOpen = ui.stOpen!==undefined ? ui.stOpen : (!hasSt && !S.entries.length);
+  if(!stOpen){
+    b1.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px">'+
+      '<div><div style="font-size:14px;font-weight:600">Стартовые остатки</div>'+
+      '<div class="hint" style="margin:2px 0 0">'+(hasSt?"Заданы: "+fmt(stTotal)+". Входят в общий итог.":"Не заданы. Отсчёт идёт с нуля.")+'</div></div>'+
+      '<button class="glink" id="stOpen">'+(hasSt?"Изменить":"Задать")+'</button></div>';
+    b1.querySelector("#stOpen").onclick=()=>{ ui.stOpen=true; render(); };
+    box.appendChild(b1);
+  } else {
+    b1.innerHTML="<h2>Стартовые остатки</h2>";
     WALLETS.forEach(w=>{
-      const p=parseAmount(document.getElementById("st_"+w.id).value);
-      S.settings.starts[w.id]=p?p.amount:0;
+      b1.innerHTML+='<div class="field"><label for="st_'+w.id+'">'+w.name+'</label>'+
+        '<input id="st_'+w.id+'" inputmode="decimal" value="'+(s.starts[w.id]||0)+'"></div>';
     });
-    cacheSave(); enqueue({kind:"settings"}); flushThen(); render(); toast("Сохранено");
-  };
-  b1.appendChild(sv); box.appendChild(b1);
+    b1.innerHTML+='<div class="hint">С каких сумм начинается отсчёт по каждому кошельку. После сохранения блок свернётся.</div>';
+    const sv=document.createElement("button");
+    sv.className="btn"; sv.textContent="Сохранить";
+    sv.onclick=()=>{
+      WALLETS.forEach(w=>{
+        const p=parseAmount(document.getElementById("st_"+w.id).value);
+        S.settings.starts[w.id]=p?p.amount:0;
+      });
+      ui.stOpen=false;
+      cacheSave(); enqueue({kind:"settings"}); flushThen(); render(); toast("Сохранено");
+    };
+    b1.appendChild(sv);
+    if(hasSt || S.entries.length){
+      const cl=document.createElement("button"); cl.className="btn ghost"; cl.textContent="Свернуть без изменений";
+      cl.onclick=()=>{ ui.stOpen=false; render(); }; b1.appendChild(cl);
+    }
+    box.appendChild(b1);
+  }
 
   const b2=document.createElement("div"); b2.className="block";
   b2.innerHTML="<h2>Курс</h2>"+
