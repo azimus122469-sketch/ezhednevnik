@@ -489,6 +489,9 @@ function modelInfo(key: string) {
 const OWNER_NAME = Deno.env.get("OWNER_NAME") || "";
 const TZ_H = Number.isFinite(Number(Deno.env.get("TZ_OFFSET_HOURS"))) && Deno.env.get("TZ_OFFSET_HOURS") ? Number(Deno.env.get("TZ_OFFSET_HOURS")) : 5;
 const TZ_ISO = (TZ_H >= 0 ? "+" : "-") + String(Math.abs(Math.trunc(TZ_H))).padStart(2, "0") + ":00";
+// Потолки расхода на ИИ за сутки, $. Защита от безлимита и от массовых регистраций: лимит из настроек их не превышает.
+const envNum = (k: string, d: number) => { const v = Number(Deno.env.get(k)); return Deno.env.get(k) && isFinite(v) && v > 0 ? v : d; };
+const MAX_USER_DAILY = envNum("AI_MAX_USER_DAILY_USD", 5), MAX_GLOBAL_DAILY = envNum("AI_GLOBAL_DAILY_USD", 10);
 const MAX_HISTORY = 10, MAX_STEPS = 5, MAX_OUT_TOKENS = 4000;
 function costOf(m: { inp: number; cached: number; out: number }, u: any) {
   const i = Number(u?.input_tokens) || 0, c = Number(u?.input_tokens_details?.cached_tokens) || 0, o = Number(u?.output_tokens) || 0;
@@ -609,11 +612,19 @@ async function handleChat(req: Request) {
   const mi = modelInfo(String(settings.ai_model || "luna"));
   const model = mi.id;
   const dayLimit = Number(settings.ai_daily_limit ?? 1);
-  if (dayLimit > 0) {
-    const { data: used } = await db.from("ai_usage").select("cost_usd").eq("user_id", uid).gte("created_at", tashkentDayStartISO());
-    const spent = (used || []).reduce((x: number, r: any) => x + (Number(r.cost_usd) || 0), 0);
-    if (spent >= dayLimit) {
-      await say(`Дневной лимит расхода ИИ исчерпан: ≈ $${spent.toFixed(2)} из $${dayLimit}. Завтра он обнулится, или подними лимит на вкладке «ИИ».`);
+  const effLimit = dayLimit > 0 ? Math.min(dayLimit, MAX_USER_DAILY) : MAX_USER_DAILY; // 0 больше не значит «без лимита»
+  const dayStart = tashkentDayStartISO();
+  const sum = (rows: any[] | null) => (rows || []).reduce((x: number, r: any) => x + (Number(r.cost_usd) || 0), 0);
+  const { data: allUsed } = await db.from("ai_usage").select("cost_usd").gte("created_at", dayStart).limit(5000);
+  if (sum(allUsed) >= MAX_GLOBAL_DAILY) {
+    await say("ИИ на сегодня временно недоступен: исчерпан общий дневной лимит. Попробуй завтра.");
+    return json({ ok: false, error: "global_limit" });
+  }
+  {
+    const { data: used } = await db.from("ai_usage").select("cost_usd").eq("user_id", uid).gte("created_at", dayStart);
+    const spent = sum(used);
+    if (spent >= effLimit) {
+      await say(`Дневной лимит расхода ИИ исчерпан: ≈ $${spent.toFixed(2)} из $${effLimit}. Завтра он обнулится` + (effLimit < MAX_USER_DAILY ? ", или подними лимит на вкладке «ИИ»." : "."));
       return json({ ok: false, error: "daily_limit" });
     }
   }

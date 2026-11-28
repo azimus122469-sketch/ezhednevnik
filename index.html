@@ -2430,8 +2430,8 @@ function aiDrawModel(){
       '<button class="pick'+(m==="terra"?" on":"")+'" data-m="terra">Терра<br><span style="font-weight:400;font-size:11.5px">умнее, дороже в ~10 раз</span></button>'+
     '</div>'+
     '<div class="hint" style="margin:8px 0 2px">Сегодня: '+AI.usage.n+' '+aiPlural(AI.usage.n)+', ≈ $'+AI.usage.cost.toFixed(3)+
-      (lim>0?' из $'+lim:' (лимит выключен)')+'. Лимит в день, $: '+
-      '<input id="aiLim" inputmode="decimal" value="'+lim+'" style="width:64px;display:inline-block;padding:3px 6px"> <span style="color:var(--ink-faint)">0 — без лимита</span></div>';
+      (lim>0?' из $'+lim:' (максимум сервера)')+'. Лимит в день, $: '+
+      '<input id="aiLim" inputmode="decimal" value="'+lim+'" style="width:64px;display:inline-block;padding:3px 6px"> <span style="color:var(--ink-faint)">0 — максимум сервера</span></div>';
   box.querySelectorAll("#aiSw .pick").forEach(b=>{
     b.onclick=async()=>{
       const nm=b.dataset.m; if(nm===S.settings.aiModel) return;
