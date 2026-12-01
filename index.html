@@ -2344,6 +2344,8 @@ function viewSettings(){
   }
   box.appendChild(b3);
 
+  box.appendChild(exportBlock());
+
   const b4=document.createElement("div"); b4.className="block";
   b4.innerHTML="<h2>Облако</h2>"+
     '<div class="hint" style="margin-top:-6px">Вход: '+escapeHtml(session.email)+
@@ -3040,6 +3042,258 @@ async function flushThen(){
 }
 
 /* ---------- мелочи ---------- */
+/* ---------- выписка в Excel (файл .xlsx собирается прямо в приложении, без библиотек) ---------- */
+const CRC_T=(()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(b){ let c=0xFFFFFFFF; for(let i=0;i<b.length;i++) c=CRC_T[(c^b[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+/* zip без сжатия: xlsx это zip из xml-файлов */
+function zipStore(files){
+  const enc=new TextEncoder(), parts=[], central=[]; let off=0;
+  const u16=n=>[n&255,(n>>8)&255], u32=n=>[n&255,(n>>8)&255,(n>>16)&255,(n>>>24)&255];
+  files.forEach(f=>{
+    const name=enc.encode(f.name), data=enc.encode(f.data), crc=crc32(data);
+    const loc=new Uint8Array([0x50,0x4b,3,4,...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),
+      ...u32(crc),...u32(data.length),...u32(data.length),...u16(name.length),...u16(0)]);
+    parts.push(loc,name,data);
+    central.push(new Uint8Array([0x50,0x4b,1,2,...u16(20),...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),
+      ...u32(crc),...u32(data.length),...u32(data.length),...u16(name.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(off)]),name);
+    off+=loc.length+name.length+data.length;
+  });
+  const cdSize=central.reduce((s,a)=>s+a.length,0);
+  const end=new Uint8Array([0x50,0x4b,5,6,...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(cdSize),...u32(off),...u16(0)]);
+  const all=parts.concat(central,[end]), out=new Uint8Array(all.reduce((s,a)=>s+a.length,0)); let p=0;
+  all.forEach(a=>{ out.set(a,p); p+=a.length; });
+  return out;
+}
+const XS={n:0,b:1,title:2,hdr:3,int:4,dec:5,date:6,bint:7,bdec:8,hint:9,sec:10};
+function xmlEsc(s){ return String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function xlCol(i){ let s=""; i++; while(i>0){ const m=(i-1)%26; s=String.fromCharCode(65+m)+s; i=Math.floor((i-1)/26); } return s; }
+function xlSerial(iso){ const [y,m,d]=iso.split("-").map(Number); return Date.UTC(y,m-1,d)/86400000+25569; }
+/* лист: rows = массив строк; ячейка = значение или {v,s}; widths = ширины колонок; freeze = число закреплённых строк */
+function xlSheetXml(sh){
+  let x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"'+(sh.freeze?'>':' />');
+  if(sh.freeze) x+='<pane ySplit="'+sh.freeze+'" topLeftCell="A'+(sh.freeze+1)+'" activePane="bottomLeft" state="frozen"/></sheetView>';
+  x+='</sheetViews><sheetFormatPr defaultRowHeight="15"/>';
+  if(sh.widths) x+='<cols>'+sh.widths.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join("")+'</cols>';
+  x+='<sheetData>';
+  sh.rows.forEach((row,ri)=>{
+    x+='<row r="'+(ri+1)+'">';
+    (row||[]).forEach((c,ci)=>{
+      if(c===null||c===undefined||c==="") return;
+      const o=(typeof c==="object")?c:{v:c,s:0}, ref=xlCol(ci)+(ri+1), s=o.s||0;
+      if(o.v===null||o.v===undefined||o.v==="") { x+='<c r="'+ref+'" s="'+s+'"/>'; return; }
+      if(typeof o.v==="number") x+='<c r="'+ref+'" s="'+s+'"><v>'+(isFinite(o.v)?o.v:0)+'</v></c>';
+      else x+='<c r="'+ref+'" s="'+s+'" t="inlineStr"><is><t xml:space="preserve">'+xmlEsc(o.v)+'</t></is></c>';
+    });
+    x+='</row>';
+  });
+  return x+'</sheetData></worksheet>';
+}
+const XL_STYLES='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
+  '<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0"/><numFmt numFmtId="165" formatCode="#,##0.00"/><numFmt numFmtId="166" formatCode="dd.mm.yyyy"/></numFmts>'+
+  '<fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font>'+
+  '<font><b/><sz val="14"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FF7A8491"/><name val="Calibri"/></font></fonts>'+
+  '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'+
+  '<fill><patternFill patternType="solid"><fgColor rgb="FFE6EBF5"/><bgColor indexed="64"/></patternFill></fill>'+
+  '<fill><patternFill patternType="solid"><fgColor rgb="FFF1F3F7"/><bgColor indexed="64"/></patternFill></fill></fills>'+
+  '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'+
+  '<border><left/><right/><top/><bottom style="thin"><color rgb="FF9AA5B5"/></bottom><diagonal/></border></borders>'+
+  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'+
+  '<cellXfs count="11">'+
+  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'+
+  '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'+
+  '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'+
+  '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>'+
+  '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'+
+  '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'+
+  '<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="left"/></xf>'+
+  '<xf numFmtId="164" fontId="1" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'+
+  '<xf numFmtId="165" fontId="1" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'+
+  '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>'+
+  '<xf numFmtId="0" fontId="1" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'+
+  '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+function xlsxBuild(sheets){
+  const names=[], used={};
+  sheets.forEach(sh=>{
+    let n=String(sh.name).replace(/[\[\]:*?\/\\]/g," ").slice(0,31).trim()||"Лист", k=n, i=2;
+    while(used[k.toLowerCase()]){ const suf=" ("+(i++)+")"; k=n.slice(0,31-suf.length)+suf; }
+    used[k.toLowerCase()]=1; names.push(k);
+  });
+  const files=[
+    {name:"[Content_Types].xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+
+      sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("")+'</Types>'},
+    {name:"_rels/.rels",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'},
+    {name:"xl/workbook.xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+
+      names.map((n,i)=>'<sheet name="'+xmlEsc(n)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join("")+'</sheets></workbook>'},
+    {name:"xl/_rels/workbook.xml.rels",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+      sheets.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join("")+
+      '<Relationship Id="rId'+(sheets.length+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'},
+    {name:"xl/styles.xml",data:XL_STYLES}
+  ];
+  sheets.forEach((sh,i)=>files.push({name:"xl/worksheets/sheet"+(i+1)+".xml",data:xlSheetXml(sh)}));
+  return zipStore(files);
+}
+
+/* какие месяцы и записи войдут в выписку */
+function exState(){
+  if(!ui.ex){
+    const ym=ui.month, y=+ym.slice(0,4), m=+ym.slice(5);
+    ui.ex={ mode:"month", ym, year:y, q:Math.ceil(m/3), h:m<=6?1:2, pick:{}, from:ym+"-01", to:exLastDay(ym), sheets:true, open:false };
+  }
+  return ui.ex;
+}
+function exLastDay(ym){ const [y,m]=ym.split("-").map(Number); return ym+"-"+String(new Date(y,m,0).getDate()).padStart(2,"0"); }
+function exMonthsWithData(){ return [...new Set(S.entries.map(e=>e.date.slice(0,7)))].sort(); }
+function exYears(){ const ys=new Set(exMonthsWithData().map(m=>+m.slice(0,4))); ys.add(new Date().getFullYear()); return [...ys].sort((a,b)=>b-a); }
+function exPeriod(){
+  const x=exState(), mm=(y,a,b)=>{ const r=[]; for(let m=a;m<=b;m++) r.push(y+"-"+String(m).padStart(2,"0")); return r; };
+  let months, from, to, keepEmpty=false, label;
+  if(x.mode==="month"){ months=[x.ym]; keepEmpty=true; label=MONTHS[+x.ym.slice(5)-1]+" "+x.ym.slice(0,4); }
+  else if(x.mode==="quarter"){ months=mm(x.year,(x.q-1)*3+1,x.q*3); label=x.q+" квартал "+x.year; }
+  else if(x.mode==="half"){ months=mm(x.year,x.h===1?1:7,x.h===1?6:12); label=(x.h===1?"1":"2")+" полугодие "+x.year; }
+  else if(x.mode==="year"){ months=mm(x.year,1,12); label=x.year+" год"; }
+  else if(x.mode==="pick"){ months=Object.keys(x.pick).filter(k=>x.pick[k]).sort(); keepEmpty=true; label="выбранные месяцы"; }
+  else { // свой период
+    const a=x.from||"", b=x.to||"";
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(a)||!/^\d{4}-\d{2}-\d{2}$/.test(b)||a>b) return {months:[],from:a,to:b,label:"свой период",err:"Проверь даты: «с» не позже «по»."};
+    months=[]; for(let y=+a.slice(0,4),m=+a.slice(5,7); y*12+m<=(+b.slice(0,4))*12+(+b.slice(5,7)); m++){ if(m>12){ m=1; y++; } months.push(y+"-"+String(m).padStart(2,"0")); }
+    from=a; to=b; label=a.split("-").reverse().join(".")+" — "+b.split("-").reverse().join(".");
+  }
+  from=from||(months[0]?months[0]+"-01":""); to=to||(months.length?exLastDay(months[months.length-1]):"");
+  const set=new Set(months);
+  const list=sortedEntries().filter(e=>e.date>=from && e.date<=to && set.has(e.date.slice(0,7)));
+  const have=new Set(list.map(e=>e.date.slice(0,7)));
+  if(!keepEmpty) months=months.filter(m=>have.has(m));
+  return {months,from,to,label,list,err:(!list.length && !keepEmpty)?"За этот период записей нет.":(months.length?null:"Выбери хотя бы один месяц.")};
+}
+
+function xlsxStatement(){
+  const P=exPeriod(), x=exState(); if(P.err && !(P.list&&P.list.length) ) { toast(P.err); return; }
+  const base=S.settings.base, bSym=base==="USD"?"$":"сум", cr={UZS:"Сум",USD:"Доллары"};
+  const money=(cur,v,bold)=>({v:Number(v)||0,s:cur==="USD"?(bold?XS.bdec:XS.dec):(bold?XS.bint:XS.int)});
+  const baseCell=(v,bold)=>({v:Number(v)||0,s:base==="USD"?(bold?XS.bdec:XS.dec):(bold?XS.bint:XS.int)});
+  const stamp=todayISO().split("-").reverse().join(".");
+  // остаток по каждому кошельку после каждой записи (в валюте кошелька), как в таблице приложения
+  const wrun={}, bal0={}; WALLETS.forEach(w=>bal0[w.id]=Number(S.settings.starts[w.id]||0));
+  { const b=Object.assign({},bal0); sortedEntries().forEach(e=>{ b[e.wallet]=(b[e.wallet]||0)+colById(e.col).sign*Number(e.amount); wrun[e.id]=b[e.wallet]; }); }
+  const balOn=(fn)=>{ const b=Object.assign({},bal0); sortedEntries().forEach(e=>{ if(fn(e.date)) b[e.wallet]=(b[e.wallet]||0)+colById(e.col).sign*Number(e.amount); }); return b; };
+  const byMonth={}; P.list.forEach(e=>(byMonth[e.date.slice(0,7)]=byMonth[e.date.slice(0,7)]||[]).push(e));
+  const HDR=["Дата","Статья","Кошелёк","Сумма","Валюта","Курс (учётный)","Заметка","Кто внёс","Остаток кошелька"].map(t=>({v:t,s:XS.hdr}));
+  const entryRow=e=>{ const c=colById(e.col), w=walletById(e.wallet), v=c.sign*Number(e.amount);
+    return [{v:xlSerial(e.date),s:XS.date},c.name,w.name,money(w.cur,v),w.cur,Number(e.book_rate)>0?{v:Number(e.book_rate),s:XS.dec}:null,e.note||"",e.source==="ai"?"помощник":"я",money(w.cur,wrun[e.id])]; };
+  const sum=(list)=>{ // итоги без пересчёта по валютам и в базовой валюте по курсу записи
+    const t={}; [...COLS.map(c=>c.id),"self","cout","cin"].forEach(k=>t[k]={UZS:0,USD:0,base:0});
+    list.forEach(e=>{ const cur=walletById(e.wallet).cur, a=Number(e.amount); if(!t[e.col]) return; t[e.col][cur]+=a; t[e.col].base+=eBase(e); });
+    return t; };
+  const sums=(t,cur)=>{ const inc=t.in[cur], exp=["real","byt","lich","auto"].reduce((s,k)=>s+t[k][cur],0); return {inc,exp,profit:inc-exp}; };
+  const sumsB=(t)=>{ const inc=t.in.base, exp=["real","byt","lich","auto"].reduce((s,k)=>s+t[k].base,0); return {inc,exp,profit:inc-exp}; };
+  const sheets=[];
+
+  // сводный лист
+  const sum1=[[{v:"Ежедневник · выписка",s:XS.title}],[{v:P.label+" · сформирована "+stamp+" · суммы в таблице «в "+(base==="USD"?"долларах":"сумах")+"» по курсу каждой записи",s:XS.hint}],[],
+    ["Месяц","Приход","Реализация","Быт","Личное","Машина","Расходы всего","Прибыль","Плачу себе"].map(t=>({v:t,s:XS.hdr}))];
+  const tot={in:0,real:0,byt:0,lich:0,auto:0,exp:0,profit:0,self:0};
+  const sum2=[[],[{v:"По валютам, без пересчёта",s:XS.b}],["Месяц","Приход, сум","Приход, $","Расходы, сум","Расходы, $","Остаток на конец, сум","Остаток на конец, $"].map(t=>({v:t,s:XS.hdr}))];
+  const tot2={iu:0,id:0,eu:0,ed:0};
+  P.months.forEach(ym=>{
+    const L=byMonth[ym]||[], t=sum(L), sb=sumsB(t), y=+ym.slice(0,4), m=+ym.slice(5);
+    const mfrom=ym+"-01"<P.from?P.from:ym+"-01", mto=exLastDay(ym)>P.to?P.to:exLastDay(ym);
+    sum1.push([MONTHS[m-1]+" "+y,baseCell(t.in.base),baseCell(t.real.base),baseCell(t.byt.base),baseCell(t.lich.base),baseCell(t.auto.base),baseCell(sb.exp),baseCell(sb.profit),baseCell(t.self.base)]);
+    ["in","real","byt","lich","auto","self"].forEach(k=>tot[k]+=t[k].base); tot.exp+=sb.exp; tot.profit+=sb.profit;
+    const cl=balOn(d=>d<=mto), su=sums(t,"UZS"), sd=sums(t,"USD");
+    const endU=WALLETS.filter(w=>w.cur==="UZS").reduce((s,w)=>s+cl[w.id],0), endD=WALLETS.filter(w=>w.cur==="USD").reduce((s,w)=>s+cl[w.id],0);
+    sum2.push([MONTHS[m-1]+" "+y,money("UZS",su.inc),money("USD",sd.inc),money("UZS",su.exp),money("USD",sd.exp),money("UZS",endU),money("USD",endD)]);
+    tot2.iu+=su.inc; tot2.id+=sd.inc; tot2.eu+=su.exp; tot2.ed+=sd.exp;
+  });
+  sum1.push([{v:"Всего",s:XS.sec},baseCell(tot.in,1),baseCell(tot.real,1),baseCell(tot.byt,1),baseCell(tot.lich,1),baseCell(tot.auto,1),baseCell(tot.exp,1),baseCell(tot.profit,1),baseCell(tot.self,1)]);
+  sum2.push([{v:"Всего",s:XS.sec},money("UZS",tot2.iu,1),money("USD",tot2.id,1),money("UZS",tot2.eu,1),money("USD",tot2.ed,1)]);
+  sum1.push([],[{v:"Прибыль = приход минус расходы (реализация, быт, личное, машина). «Плачу себе» и обмен валют в приход и расход не входят.",s:XS.hint}]);
+  sheets.push({name:"Итого",rows:sum1.concat(sum2),widths:[22,16,16,16,16,16,18,16,16]});
+
+  const sheetFor=(title,sub,list,from,to,showMonthCol)=>{
+    const t=sum(list), rows=[[{v:title,s:XS.title}],[{v:sub,s:XS.hint}],[]];
+    const op=balOn(d=>d<from), cl=balOn(d=>d<=to);
+    rows.push([{v:"Остатки кошельков",s:XS.sec},{v:"",s:XS.sec},{v:"На начало",s:XS.sec},{v:"На конец",s:XS.sec},{v:"Валюта",s:XS.sec}]);
+    WALLETS.forEach(w=>rows.push([w.name,null,money(w.cur,op[w.id]),money(w.cur,cl[w.id]),w.cur]));
+    rows.push([]);
+    rows.push([{v:"Итоги периода",s:XS.sec},{v:"Сум",s:XS.sec},{v:"Доллары",s:XS.sec},{v:"В "+(base==="USD"?"долларах":"сумах")+" по курсу записи",s:XS.sec}]);
+    const line=(name,k)=>rows.push([name,money("UZS",t[k].UZS),money("USD",t[k].USD),baseCell(t[k].base)]);
+    line("Приход","in"); line("Реализация","real"); line("Быт","byt"); line("Личное","lich"); line("Машина","auto");
+    const su=sums(t,"UZS"), sd=sums(t,"USD"), sb=sumsB(t);
+    rows.push([{v:"Расходы всего",s:XS.b},money("UZS",su.exp,1),money("USD",sd.exp,1),baseCell(sb.exp,1)]);
+    rows.push([{v:"Прибыль (приход − расходы)",s:XS.b},money("UZS",su.profit,1),money("USD",sd.profit,1),baseCell(sb.profit,1)]);
+    line("Плачу себе","self");
+    rows.push(["Обмен: списано",money("UZS",t.cout.UZS),money("USD",t.cout.USD)],["Обмен: получено",money("UZS",t.cin.UZS),money("USD",t.cin.USD)]);
+    rows.push([],[{v:"Записи",s:XS.b}]);
+    const hdr=(showMonthCol?[{v:"Месяц",s:XS.hdr}]:[]).concat(HDR); rows.push(hdr); const frozen=rows.length;
+    if(!list.length) rows.push([{v:"За этот период записей нет.",s:XS.hint}]);
+    list.forEach(e=>{ const r=entryRow(e); rows.push(showMonthCol?[MONTHS[+e.date.slice(5,7)-1]+" "+e.date.slice(0,4)].concat(r):r); });
+    return {rows,widths:(showMonthCol?[16]:[]).concat([13,20,16,16,8,14,34,11,18]),frozen};
+  };
+
+  if(x.sheets && P.months.length){
+    P.months.forEach(ym=>{
+      const L=byMonth[ym]||[], y=+ym.slice(0,4), m=+ym.slice(5);
+      const mfrom=ym+"-01"<P.from?P.from:ym+"-01", mto=exLastDay(ym)>P.to?P.to:exLastDay(ym);
+      const r=sheetFor("Ежедневник · "+MONTHS[m-1]+" "+y,"Выписка сформирована "+stamp+(mfrom!==ym+"-01"||mto!==exLastDay(ym)?" · период "+mfrom.split("-").reverse().join(".")+" — "+mto.split("-").reverse().join("."):""),L,mfrom,mto,false);
+      sheets.push({name:MONTHS[m-1]+" "+y,rows:r.rows,widths:r.widths});
+    });
+  } else {
+    const r=sheetFor("Ежедневник · записи","Период: "+P.label+" · сформирована "+stamp,P.list,P.from,P.to,true);
+    sheets.push({name:"Записи",rows:r.rows,widths:r.widths,freeze:r.frozen});
+  }
+
+  const bytes=xlsxBuild(sheets);
+  const tag=x.mode==="month"?x.ym:x.mode==="quarter"?x.year+"-Q"+x.q:x.mode==="half"?x.year+"-H"+x.h:x.mode==="year"?String(x.year):x.mode==="pick"?P.months.slice(0,4).join("_")+(P.months.length>4?"_etc":""):(P.from+"_"+P.to);
+  const blob=new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="Ezhednevnik_vypiska_"+tag+".xlsx";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  toast("Файл Excel готов: "+P.list.length+" "+(P.list.length%10===1&&P.list.length%100!==11?"запись":"записей"));
+}
+
+/* блок «Выписка в Excel» в настройках */
+function exportBlock(){
+  const x=exState(), b=document.createElement("div"); b.className="block";
+  b.innerHTML="<h2>Выписка в Excel</h2>";
+  const re=()=>render();
+  const modes=[["month","Месяц"],["quarter","Квартал"],["half","Полугодие"],["year","Год"],["pick","Выбрать месяцы"],["custom","Свой период"]];
+  b.appendChild(pickBtns(modes,x.mode,k=>{ x.mode=k; re(); },"two-col"));
+  const fld=(label,html)=>{ const f=document.createElement("div"); f.className="field"; f.style.marginTop="10px"; f.innerHTML="<label>"+label+"</label>"+html; b.appendChild(f); return f; };
+  const years=exYears(), allM=exMonthsWithData();
+  const yearSel=(id)=>'<select id="'+id+'">'+years.map(y=>'<option value="'+y+'"'+(y===x.year?" selected":"")+'>'+y+'</option>').join("")+'</select>';
+  if(x.mode==="month"){
+    const opts=[...new Set(allM.concat([ui.month]))].sort().reverse();
+    const f=fld("Месяц",'<select id="exYm">'+opts.map(m=>'<option value="'+m+'"'+(m===x.ym?" selected":"")+'>'+MONTHS[+m.slice(5)-1]+" "+m.slice(0,4)+'</option>').join("")+'</select>');
+    f.querySelector("#exYm").onchange=ev=>{ x.ym=ev.target.value; re(); };
+  } else if(x.mode==="quarter"||x.mode==="half"){
+    const f=fld("Год",yearSel("exY")); f.querySelector("#exY").onchange=ev=>{ x.year=+ev.target.value; re(); };
+    b.appendChild(pickBtns(x.mode==="quarter"?[[1,"1 кв."],[2,"2 кв."],[3,"3 кв."],[4,"4 кв."]]:[[1,"1 полугодие"],[2,"2 полугодие"]],
+      x.mode==="quarter"?x.q:x.h,k=>{ if(x.mode==="quarter") x.q=+k; else x.h=+k; re(); },"two-col"));
+  } else if(x.mode==="year"){
+    const f=fld("Год",yearSel("exY")); f.querySelector("#exY").onchange=ev=>{ x.year=+ev.target.value; re(); };
+  } else if(x.mode==="pick"){
+    const f=fld("Отметь нужные месяцы",'<div id="exPick" style="display:flex;flex-wrap:wrap;gap:6px"></div>'), box=f.querySelector("#exPick");
+    allM.slice().reverse().forEach(m=>{ const c=document.createElement("button"); c.type="button"; c.className="pick"+(x.pick[m]?" on":""); c.style.flex="0 0 auto";
+      c.textContent=MONTHS[+m.slice(5)-1].slice(0,3)+" "+m.slice(2,4); c.onclick=()=>{ x.pick[m]=!x.pick[m]; re(); }; box.appendChild(c); });
+    if(!allM.length) box.textContent="Записей пока нет.";
+  } else {
+    const f=fld("С даты",'<input id="exFrom" type="date" value="'+escapeHtml(x.from)+'">'); f.querySelector("#exFrom").onchange=ev=>{ x.from=ev.target.value; re(); };
+    const g=fld("По дату",'<input id="exTo" type="date" value="'+escapeHtml(x.to)+'">'); g.querySelector("#exTo").onchange=ev=>{ x.to=ev.target.value; re(); };
+  }
+  b.appendChild(pickBtns([[true,"Каждый месяц на своём листе"],[false,"Все записи одним листом"]],x.sheets,k=>{ x.sheets=(k===true||k==="true"); re(); },"two-col"));
+  b.lastChild.style.marginTop="10px";
+  const P=exPeriod(), info=document.createElement("div"); info.className="hint"; info.style.marginTop="10px";
+  info.textContent=P.err?P.err:("Войдёт: "+P.label+" · записей "+P.list.length+" · месяцев "+P.months.length);
+  b.appendChild(info);
+  const go=document.createElement("button"); go.className="btn"; go.style.marginTop="8px"; go.textContent="Скачать Excel";
+  go.disabled=!!(P.err&&!(P.list&&P.list.length)); go.onclick=()=>{ try{ xlsxStatement(); }catch(e){ toast("Не получилось собрать файл: "+(e.message||e)); } };
+  b.appendChild(go);
+  const h=document.createElement("div"); h.className="hint"; h.style.marginTop="8px";
+  h.textContent="Файл: итоговый лист по месяцам, затем листы месяцев с остатками, итогами и всеми записями. Суммы по валютам без пересчёта.";
+  b.appendChild(h);
+  return b;
+}
+
 function exportJSON(){
   const blob=new Blob([JSON.stringify({v:4,settings:S.settings,entries:S.entries,goals:S.goals,steps:S.steps,debts:S.debts},null,2)],
     {type:"application/json"});
