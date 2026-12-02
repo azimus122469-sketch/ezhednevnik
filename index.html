@@ -582,7 +582,7 @@ const K_SESSION="ezh:session", K_CACHE="ezh:cache", K_QUEUE="ezh:queue",
 
 let session = null;
 let S = {
-  entries: [], goals: [], steps: [], debts: [],
+  entries: [], goals: [], steps: [], debts: [], fuel: [],
   settings: { starts:{}, base:"USD", rate:12600, rateSource:"cbu",
               notifyTime:"21:00", checks:{}, payPct:10, payBase:"all" }
 };
@@ -664,16 +664,16 @@ async function signUp(email,password){
 }
 function signOut(){
   session=null; LS.del(K_SESSION); LS.del(K_CACHE); LS.del(K_QUEUE); DR={}; LS.del(K_DRAFTS);
-  S={ entries:[], goals:[], steps:[], debts:[], settings:{ starts:{}, base:"USD", rate:12600,
+  S={ entries:[], goals:[], steps:[], debts:[], fuel:[], settings:{ starts:{}, base:"USD", rate:12600,
       rateSource:"cbu", notifyTime:"21:00", checks:{}, payPct:10, payBase:"all" } };
   queue=[]; boot();
 }
 
 /* ---------- кэш и очередь ---------- */
-function cacheSave(){ LS.set(K_CACHE, JSON.stringify({entries:S.entries, goals:S.goals, steps:S.steps, debts:S.debts, settings:S.settings})); }
+function cacheSave(){ LS.set(K_CACHE, JSON.stringify({entries:S.entries, goals:S.goals, steps:S.steps, debts:S.debts, fuel:S.fuel, settings:S.settings})); }
 function cacheLoad(){
   try{ const d=JSON.parse(LS.get(K_CACHE)||"null");
-    if(d&&Array.isArray(d.entries)){ S.entries=d.entries; S.goals=d.goals||[]; S.steps=d.steps||[]; S.debts=d.debts||[];
+    if(d&&Array.isArray(d.entries)){ S.entries=d.entries; S.goals=d.goals||[]; S.steps=d.steps||[]; S.debts=d.debts||[]; S.fuel=(d.fuel||[]).map(normFuel);
       if(d.settings) S.settings=Object.assign(S.settings,d.settings); return true; }
   }catch(e){}
   return false;
@@ -713,6 +713,7 @@ async function pullAll(){
   let partial=[];
   try{ const ss=await api("/rest/v1/goal_steps?select=*&order=pos.asc,due.asc"); S.steps=(ss||[]).map(normStep); }catch(e){ partial.push("этапы"); }
   try{ const ds=await api("/rest/v1/debts?select=*&order=created_at.asc"); S.debts=(ds||[]).map(normDebt); }catch(e){ partial.push("долги"); }
+  try{ const fs=await api("/rest/v1/fuel?select=*&order=date.asc,created_at.asc"); S.fuel=(fs||[]).map(normFuel); }catch(e){ if(e.status!==404) partial.push("заправки"); }
   if(partial.length) toast("Не загрузилось: "+partial.join(", ")+". Показаны сохранённые данные.");
   const st = await api("/rest/v1/settings?select=*&limit=1");
   if(st && st.length){
@@ -754,8 +755,8 @@ async function flushQueue(){
           headers:{Prefer:"return=minimal"}});
       else if(op.kind==="goal_delete")
         await api("/rest/v1/goals?id=eq."+op.id,{method:"DELETE",headers:{Prefer:"return=minimal"}});
-      else if(/^(step|debt)_(insert|update|delete)$/.test(op.kind)){
-        const tb = op.kind.startsWith("step") ? "goal_steps" : "debts", act = op.kind.split("_")[1];
+      else if(/^(step|debt|fuel)_(insert|update|delete)$/.test(op.kind)){
+        const tb = op.kind.startsWith("step") ? "goal_steps" : op.kind.startsWith("fuel") ? "fuel" : "debts", act = op.kind.split("_")[1];
         if(act==="insert") await api("/rest/v1/"+tb,{method:"POST",body:[op.row],
           headers:{Prefer:"resolution=merge-duplicates,return=minimal"}});
         else if(act==="update") await api("/rest/v1/"+tb+"?id=eq."+op.id,{method:"PATCH",body:op.row,
@@ -1142,6 +1143,7 @@ function dayHead(date, info){
 function metaOf(e){
   let meta="";
   if(e.source==="ai") meta+="✦ помощник";
+  if(e.col==="auto"&&fuelByEntry(e.id)){ const fu=fuelByEntry(e.id); meta+=(meta?" · ":"")+"⛽ заправка"+(fu.odometer>0?" · "+fmtKm(fu.odometer):""); }
   if(e.updated_at && e.created_at && e.updated_at!==e.created_at)
     meta+=(meta?" · ":"")+"изм. "+dmy(e.updated_at)+" "+hhmm(e.updated_at);
   const ids=e.conv ? [e.out.id,e.inn.id] : [e.id];
@@ -2180,6 +2182,7 @@ function viewSums(){
   box.appendChild(chartBalanceBlock(ui.month));
   box.appendChild(chartSpendBlock(ui.month));
   box.appendChild(paySelfBlock(ui.month));
+  box.appendChild(carBlock(ui.month));
   const t=monthTotals(ui.month);
   const spent=COLS.filter(c=>c.sign<0).reduce((s,c)=>s+t[c.id],0);
   const income=t.in;
@@ -2597,6 +2600,7 @@ function openNewEntry(){
 }
 function openEntry(id){
   const e=S.entries.find(x=>x.id===id); if(!e) return;
+  const fu=fuelByEntry(id); if(fu){ openFuel(fu.id); return; }
   draft={ id:e.id, date:e.date, col:e.col, amount:String(e.amount),
           wallet:e.wallet, note:e.note||"", rate:e.book_rate>0?fmtRateIn(Number(e.book_rate)):"", rateTouched:false, created_at:e.created_at,
           updated_at:e.updated_at, source:e.source };
@@ -2650,6 +2654,12 @@ function drawModal(){
   const ok=document.createElement("button");
   ok.className="btn"; ok.textContent=draft.id?"Сохранить":"Записать";
   ok.onclick=()=>commit(false); m.appendChild(ok);
+  if(!draft.id && draft.col==="auto"){
+    const fb=document.createElement("button"); fb.className="btn ghost"; fb.textContent="Это заправка: внести с литрами и пробегом";
+    fb.onclick=()=>{ readDraft(); const pa=parseAmount(draft.amount); const pre={date:draft.date,amount:pa&&pa.amount?String(pa.amount):"",wallet:draft.wallet,note:draft.note.trim()};
+      closeModalRaw(); openFuel(null,pre); };
+    m.appendChild(fb);
+  }
 
   if(!draft.id){
     const zero=document.createElement("button");
@@ -3026,7 +3036,7 @@ $("#modal").addEventListener("change",drSoon);
 $("#modal").addEventListener("click",drSoon);
 document.addEventListener("visibilitychange",()=>{ if(document.hidden){ clearTimeout(drTimer); drStore(); } });
 window.addEventListener("pagehide",()=>{ clearTimeout(drTimer); drStore(); });
-function closeModalRaw(){ $("#scrim").hidden=true; draft=null; gdraft=null; cdraft=null; sdraft=null; stdraft=null; dbdraft=null; }
+function closeModalRaw(){ $("#scrim").hidden=true; draft=null; gdraft=null; cdraft=null; sdraft=null; stdraft=null; dbdraft=null; fdraft=null; }
 /* после успешного сохранения или удаления: черновик этого вида больше не нужен */
 function closeModal(){
   const k=drKind();
@@ -3042,6 +3052,188 @@ async function flushThen(){
 }
 
 /* ---------- мелочи ---------- */
+/* ---------- машина: журнал заправок ----------
+   Каждая заправка: сумма, литры, пробег, кто платил.
+   «Я» — создаётся обычный расход «Машина» (уменьшает кошелёк, входит в расходы), заправка ссылается на него.
+   «Другой человек» и «Касса» — только запись в журнале: кошельки, доход и расходы не меняются. */
+const PAYERS=[["me","Я сам"],["other","Другой человек"],["kassa","Касса (бизнес)"]];
+const payerName=p=>(PAYERS.find(x=>x[0]===p)||PAYERS[0])[1];
+let fdraft=null;
+function normFuel(f){
+  return { id:f.id, date:f.date, amount:Number(f.amount)||0, cur:f.cur||"UZS", payer:["me","other","kassa"].includes(f.payer)?f.payer:"me",
+           wallet:f.wallet||null, liters:f.liters==null?null:Number(f.liters), odometer:f.odometer==null?null:Number(f.odometer),
+           note:f.note||"", entry_id:f.entry_id||null, source:f.source||"user", created_at:f.created_at||"", updated_at:f.updated_at||f.created_at||"" };
+}
+const fuelUZS=f=>f.cur==="USD"?f.amount*(Number(S.settings.rate)||1):f.amount;
+function fuelSorted(){ return (S.fuel||[]).slice().sort((a,b)=>a.date===b.date?((a.odometer||0)-(b.odometer||0)||String(a.created_at).localeCompare(String(b.created_at))):(a.date<b.date?-1:1)); }
+function fuelByEntry(eid){ return (S.fuel||[]).find(f=>f.entry_id===eid)||null; }
+/* заправка с пробегом прямо перед этой (по дате, затем по пробегу) */
+function fuelPrev(date,exceptId){
+  const list=fuelSorted().filter(f=>f.id!==exceptId && f.odometer>0 && f.date<=date);
+  return list.length?list[list.length-1]:null;
+}
+/* статистика за период: деньги по плательщикам, литры, километры и расход между заправками */
+function fuelStats(from,to){
+  const all=fuelSorted(), inP=all.filter(f=>f.date>=from&&f.date<=to);
+  const s={n:inP.length,total:0,me:0,other:0,kassa:0,liters:0,litMoney:0,km:0,kmL:0,litUsed:0,cost:0,list:inP};
+  inP.forEach(f=>{ const u=fuelUZS(f); s.total+=u; s[f.payer]+=u; if(f.liters>0){ s.liters+=f.liters; s.litMoney+=u; } });
+  // расход: топливо, купленное на прошлой заправке, сожжено до этой; отрезок относим к месяцу этой заправки
+  const odo=all.filter(f=>f.odometer>0).sort((a,b)=>a.odometer-b.odometer);
+  for(let i=1;i<odo.length;i++){
+    const p=odo[i-1], c=odo[i], d=c.odometer-p.odometer;
+    if(c.date<from||c.date>to||!(d>0)) continue;
+    s.km+=d; s.cost+=fuelUZS(p);
+    if(p.liters>0){ s.kmL+=d; s.litUsed+=p.liters; }
+  }
+  s.per100=s.kmL>0?s.litUsed/s.kmL*100:null;
+  s.perKm=s.km>0?s.cost/s.km:null;
+  s.price=s.liters>0?s.litMoney/s.liters:null;
+  return s;
+}
+const fmtL=v=>(Math.round(v*10)/10).toLocaleString("ru-RU").replace(/ /g," ");
+const fmtKm=v=>Math.round(v).toLocaleString("ru-RU").replace(/ /g," ")+" км";
+
+function openFuel(id,pre){
+  if(id){
+    const f=S.fuel.find(x=>x.id===id); if(!f) return;
+    fdraft={ id:f.id, date:f.date, amount:String(f.amount), liters:f.liters!=null?String(f.liters):"", odometer:f.odometer!=null?String(f.odometer):"",
+             payer:f.payer, wallet:f.wallet||"cash_uzs", note:f.note||"", entry_id:f.entry_id, updated_at:f.updated_at, source:f.source };
+  }else{
+    fdraft=Object.assign({ id:null, date:todayISO(), amount:"", liters:"", odometer:"", payer:"me", wallet:"cash_uzs", note:"" },pre||{});
+  }
+  drawFuel();
+}
+function readFuel(){
+  const m=$("#modal"); if(!m.querySelector("#uAmt")) return;
+  fdraft.amount=m.querySelector("#uAmt").value; fdraft.liters=m.querySelector("#uL").value;
+  fdraft.odometer=m.querySelector("#uOdo").value; fdraft.note=m.querySelector("#uNote").value;
+  fdraft.date=m.querySelector("#uDate").value||todayISO();
+}
+function fuelLive(){
+  const m=$("#modal"); if(!m.querySelector("#uAmt")) return;
+  const a=(parseAmount(m.querySelector("#uAmt").value)||{}).amount, l=cNum(m.querySelector("#uL").value);
+  const cur=fdraft.payer==="me"?walletById(fdraft.wallet).cur:"UZS";
+  m.querySelector("#uPrice").textContent=(a>0&&l>0)?"Цена литра: "+fmt(a/l,cur):"Цена литра посчитается из суммы и литров.";
+  const odo=cNum(m.querySelector("#uOdo").value), date=m.querySelector("#uDate").value||todayISO(), prev=fuelPrev(date,fdraft.id), h=m.querySelector("#uOdoHint");
+  h.className="hint";
+  if(!prev){ h.textContent="Это первая заправка с пробегом: расход посчитается со следующей."; return; }
+  const base="Прошлая заправка: "+fmtKm(prev.odometer)+" ("+dmy(prev.date)+").";
+  if(!(odo>0)){ h.textContent=base; return; }
+  if(odo<=prev.odometer){ h.textContent=base+" Новый пробег не больше прошлого: проверь цифры."; h.className="hint fx-down"; return; }
+  h.textContent=base+" Проехано: "+fmtKm(odo-prev.odometer)+(prev.liters>0?" · расход ≈ "+fmtL(prev.liters/(odo-prev.odometer)*100)+" л/100 км":"");
+}
+function drawFuel(){
+  const m=$("#modal"), me=fdraft.payer==="me";
+  m.innerHTML='<button class="mclose" id="mClose" aria-label="Закрыть">×</button><h3>'+(fdraft.id?"Заправка":"Новая заправка")+'</h3>'+
+    '<div class="two"><div class="field"><label for="uAmt">Сумма'+(me&&walletById(fdraft.wallet).cur==="USD"?", $":", сум")+'</label><input id="uAmt" inputmode="decimal" placeholder="350 000" value="'+escapeHtml(fdraft.amount)+'"></div>'+
+    '<div class="field"><label for="uL">Литры</label><input id="uL" inputmode="decimal" placeholder="35" value="'+escapeHtml(fdraft.liters)+'"></div></div>'+
+    '<div class="hint" id="uPrice" style="margin:-6px 0 12px"></div>'+
+    '<div class="field"><label for="uOdo">Пробег по одометру, км</label><input id="uOdo" inputmode="numeric" placeholder="84 350" value="'+escapeHtml(fdraft.odometer)+'"><div class="hint" id="uOdoHint"></div></div>'+
+    '<div class="field"><label>Кто платил</label><div id="uPay"></div><div class="hint" id="uPayHint"></div></div>'+
+    (me?'<div class="field"><label>Из какого кошелька</label><div class="picker two-col" id="uWal"></div></div>':'')+
+    '<div class="field"><label for="uNote">Заметка</label><input id="uNote" placeholder="'+(fdraft.payer==="other"?"кто платил, куда ездили":"АЗС, полный бак")+'" value="'+escapeHtml(fdraft.note)+'"></div>'+
+    '<div class="field"><label for="uDate">Дата</label><input id="uDate" type="date" value="'+fdraft.date+'"></div>';
+  const pay=pickBtns(PAYERS,fdraft.payer,k=>{ readFuel(); fdraft.payer=k; drawFuel(); });
+  m.querySelector("#uPay").appendChild(pay);
+  m.querySelector("#uPayHint").textContent=me?"Запишется расходом «Машина» и уменьшит выбранный кошелёк."
+    :"Ваши кошельки, доход и расходы не меняются. Заправка учитывается только в топливе и пробеге.";
+  if(me){
+    const wp=m.querySelector("#uWal");
+    WALLETS.forEach(w=>{ const b=document.createElement("button"); b.className="pick"+(fdraft.wallet===w.id?" on":"");
+      b.innerHTML=ico(walletIcon(w),"var(--ink-soft)",20)+w.name; b.onclick=()=>{ readFuel(); fdraft.wallet=w.id; drawFuel(); }; wp.appendChild(b); });
+  }
+  const ok=document.createElement("button"); ok.className="btn"; ok.textContent=fdraft.id?"Сохранить":"Записать заправку"; ok.onclick=commitFuel; m.appendChild(ok);
+  if(fdraft.id){
+    const del=document.createElement("button"); del.className="btn danger"; del.textContent="Удалить заправку"; del.onclick=deleteFuel; m.appendChild(del);
+  }
+  m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
+  ["#uAmt","#uL","#uOdo","#uDate"].forEach(s=>m.querySelector(s).addEventListener("input",fuelLive));
+  fuelLive();
+  $("#scrim").hidden=false;
+  setTimeout(()=>{ const a=m.querySelector("#uAmt"); if(a&&fdraft&&!fdraft.amount) a.focus(); },30);
+}
+function fuelEntryNote(liters,note){ return "Топливо"+(liters>0?" "+fmtL(liters)+" л":"")+(note?" · "+note:""); }
+function commitFuel(){
+  readFuel();
+  const p=parseAmount(fdraft.amount); if(!p||!(p.amount>0)){ toast("Впиши сумму заправки"); return; }
+  const liters=fdraft.liters.trim()?cNum(fdraft.liters):null;
+  if(liters!==null && !(liters>0&&liters<500)){ toast("Литры: число больше нуля"); return; }
+  const odo=fdraft.odometer.trim()?Math.round(cNum(String(fdraft.odometer).replace(/\s/g,""))):null;
+  if(odo!==null && !(odo>0)){ toast("Пробег: целое число километров"); return; }
+  const now=nowISO(), me=fdraft.payer==="me", w=walletById(fdraft.wallet), cur=me?w.cur:"UZS", note=fdraft.note.trim();
+  const old=fdraft.id?S.fuel.find(x=>x.id===fdraft.id):null;
+  let entryId=old?old.entry_id:null;
+  // связанный расход «Машина»: есть только когда платил я
+  if(me){
+    const en={date:fdraft.date,col:"auto",amount:p.amount,cur,wallet:w.id,note:fuelEntryNote(liters,note),updated_at:now};
+    const ex=entryId?S.entries.find(x=>x.id===entryId):null;
+    if(ex){ Object.assign(ex,en); enqueue({kind:"update",id:ex.id,row:{date:en.date,col:"auto",amount:en.amount,cur,wallet:w.id,note:en.note,updated_at:now}}); }
+    else{
+      const row=Object.assign({id:uuid(),book_rate:S.settings.rate,source:"user",created_at:now},en);
+      S.entries.push(row); entryId=row.id;
+      enqueue({kind:"insert",id:row.id,row:{id:row.id,date:row.date,col:"auto",amount:row.amount,cur,wallet:w.id,note:row.note,book_rate:row.book_rate,source:"user"}});
+    }
+  }else if(entryId){
+    S.entries=S.entries.filter(x=>x.id!==entryId); enqueue({kind:"delete",id:entryId}); entryId=null;
+  }
+  const data={date:fdraft.date,amount:p.amount,cur,payer:fdraft.payer,wallet:me?w.id:null,liters,odometer:odo,note,entry_id:entryId};
+  if(old){ Object.assign(old,data,{updated_at:now}); enqueue({kind:"fuel_update",id:old.id,row:Object.assign({},data,{updated_at:now})}); }
+  else{
+    const row=Object.assign({id:uuid(),source:"user",created_at:now,updated_at:now},data);
+    S.fuel.push(row); enqueue({kind:"fuel_insert",id:row.id,row:Object.assign({id:row.id,source:"user"},data)});
+  }
+  ui.month=fdraft.date.slice(0,7);
+  cacheSave(); closeModalRaw(); render(); flushThen();
+  toast(me?"Заправка записана, расход «Машина» добавлен":"Заправка записана, ваши деньги не тронуты");
+}
+function deleteFuel(){
+  const f=S.fuel.find(x=>x.id===fdraft.id); if(!f) return;
+  S.fuel=S.fuel.filter(x=>x.id!==f.id); enqueue({kind:"fuel_delete",id:f.id});
+  if(f.entry_id){ S.entries=S.entries.filter(x=>x.id!==f.entry_id); enqueue({kind:"delete",id:f.entry_id}); }
+  cacheSave(); closeModalRaw(); render(); flushThen(); toast("Заправка удалена");
+}
+
+/* блок «Машина» на вкладке «Итоги» */
+function carBlock(ym){
+  const from=ym+"-01", to=exLastDay(ym), s=fuelStats(from,to);
+  const other=rawMonth(ym).filter(e=>e.col==="auto"&&!fuelByEntry(e.id)).reduce((a,e)=>a+(walletById(e.wallet).cur==="USD"?Number(e.amount)*(Number(S.settings.rate)||1):Number(e.amount)),0);
+  const b=document.createElement("div"); b.className="block";
+  const head=document.createElement("div"); head.className="chart-head";
+  head.innerHTML='<h2 style="display:flex;align-items:center;gap:8px">'+ico("auto","var(--red)",20)+'Машина</h2><div class="chart-delta" style="color:var(--ink)">'+(s.n?fmt(s.total,"UZS"):"")+'</div>';
+  b.appendChild(head);
+  if(!s.n){
+    b.insertAdjacentHTML("beforeend",'<div style="font-size:14px;color:var(--ink-soft);margin-bottom:10px">Заправок в этом месяце нет. Вноси сумму, литры и пробег — здесь появятся расход топлива и стоимость километра.</div>');
+  }else{
+    const seg=[["me","var(--red)"],["other","var(--teal)"],["kassa","var(--blue)"]].filter(([k])=>s[k]>0);
+    b.insertAdjacentHTML("beforeend",'<div class="bar" style="display:flex;height:10px;margin:2px 0 10px">'+seg.map(([k,c])=>'<i style="width:'+(s[k]/s.total*100)+'%;background:'+c+';border-radius:0"></i>').join("")+'</div>'+
+      '<div class="legend" style="margin:0 0 10px">'+seg.map(([k,c])=>'<span><i style="background:'+c+'"></i>'+payerName(k)+': '+fmt(s[k],"UZS")+'</span>').join("")+'</div>'+
+      kv("Топливо за месяц",fmt(s.total,"UZS")+' <span style="color:var(--ink-faint);font-weight:400">'+s.n+' зап.</span>')+
+      kv("Из них ваши деньги (в расходах)",fmt(s.me,"UZS"))+
+      kv("Оплатили другие / касса (не в расходах)",fmt(s.other+s.kassa,"UZS"))+
+      kv("Литров",s.liters>0?fmtL(s.liters)+" л":"—")+
+      kv("Средняя цена литра",s.price?fmt(s.price,"UZS"):"—")+
+      kv("Проехано",s.km>0?fmtKm(s.km):"—")+
+      kv("Фактический расход",s.per100?fmtL(s.per100)+" л/100 км":"—")+
+      kv("Стоимость 1 км",s.perKm?fmt(s.perKm,"UZS"):"—"));
+  }
+  b.insertAdjacentHTML("beforeend",kv("Прочие расходы на машину (ремонт, мойка…)",fmt(other,"UZS")));
+  if(s.n){
+    const list=document.createElement("div"); list.style.marginTop="10px";
+    s.list.slice().reverse().forEach(f=>{
+      const r=document.createElement("div"); r.className="tokrow"; r.style.cursor="pointer";
+      r.innerHTML='<div class="tn"><b>'+dmy(f.date)+' · '+fmt(f.amount,f.cur)+'</b>'+(f.liters>0?' · '+fmtL(f.liters)+' л':'')+
+        '<div class="tm">'+(f.odometer>0?fmtKm(f.odometer)+' · ':'')+payerName(f.payer)+(f.note?' · '+escapeHtml(f.note):'')+'</div></div>'+
+        '<span style="font-size:12px;color:var(--blue);font-weight:600">изм.</span>';
+      r.onclick=()=>openFuel(f.id); list.appendChild(r);
+    });
+    b.appendChild(list);
+  }
+  const add=document.createElement("button"); add.className="btn ghost"; add.style.marginTop="10px"; add.textContent="+ Заправка"; add.onclick=()=>openFuel(null);
+  b.appendChild(add);
+  b.insertAdjacentHTML("beforeend",'<div class="hint" style="margin-top:8px">Расход считается между заправками: литры прошлой заправки делятся на проеханный путь. Точнее всего, если заправляться до полного бака.</div>');
+  return b;
+}
+
 /* ---------- выписка в Excel (файл .xlsx собирается прямо в приложении, без библиотек) ---------- */
 const CRC_T=(()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
 function crc32(b){ let c=0xFFFFFFFF; for(let i=0;i<b.length;i++) c=CRC_T[(c^b[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
@@ -3353,6 +3545,38 @@ function xlsxStatement(){
     const byM={}; P.list.forEach(e=>(byM[e.date.slice(0,7)]=byM[e.date.slice(0,7)]||[]).push(e));
     P.months.forEach(ym=>sheets.push(dataSheet(MONTHS[+ym.slice(5)-1]+" "+ym.slice(0,4),"Ежедневник · "+MONTHS[+ym.slice(5)-1]+" "+ym.slice(0,4),
       "Записи месяца · сформирована "+stamp,byM[ym]||[],"9AA5B5")));
+  }
+
+  /* лист «Машина»: журнал заправок периода с расходом на каждом отрезке */
+  const mset=new Set(P.months), FL=fuelSorted().filter(f=>f.date>=P.from&&f.date<=P.to&&mset.has(f.date.slice(0,7)));
+  if(FL.length){
+    const odo=fuelSorted().filter(f=>f.odometer>0).sort((a,b)=>a.odometer-b.odometer);
+    const prevOf=f=>{ if(!(f.odometer>0)) return null; const i=odo.findIndex(x=>x.id===f.id); return i>0?odo[i-1]:null; };
+    const FR=[[{v:"Ежедневник · машина и топливо",s:"title"}],[{v:"Период: "+P.label+" · сформирована "+stamp+" · «Другой человек» и «Касса» не входят в ваши расходы",s:"hint"}],[],
+      {ht:34,cells:["Дата","Кто платил","Сумма, сум","Литры","Цена литра, сум","Пробег, км","Проехано с прошлой, км","Расход на отрезке, л/100 км","Заметка"].map(h=>({v:h,s:"hdr"}))}];
+    let tA=0,tL=0,tD=0;
+    FL.forEach(f=>{
+      const u=fuelUZS(f), pr=prevOf(f), d=pr?f.odometer-pr.odometer:0;
+      tA+=u; tL+=f.liters>0?f.liters:0; tD+=d>0?d:0;
+      FR.push([{v:xlSerial(f.date),s:"tdate"},{v:payerName(f.payer),s:f.payer==="me"?"tc_auto":f.payer==="other"?"tc_self":"tc_real"},{v:u,s:"tint"},
+        f.liters>0?{v:f.liters,s:"tdec"}:{v:"",s:"td"}, f.liters>0?{v:u/f.liters,s:"tint"}:{v:"",s:"td"}, f.odometer>0?{v:f.odometer,s:"tint"}:{v:"",s:"td"},
+        d>0?{v:d,s:"tint"}:{v:"",s:"td"}, (d>0&&pr.liters>0)?{v:pr.liters/d*100,s:"tdec"}:{v:"",s:"td"}, {v:f.note||"",s:"td"}]);
+    });
+    const fl=FR.length, sub=(c,v,s)=>({f:"SUBTOTAL(109,"+c+"5:"+c+fl+")",v,s});
+    FR.push({ht:22,cells:[{v:"Итого (по видимым строкам)",s:"totl"},{v:"",s:"totl"},sub("C",tA,"totint"),sub("D",tL,"totdec"),{v:"",s:"totl"},{v:"",s:"totl"},sub("G",tD,"totint"),{v:"",s:"totl"},{v:"",s:"totl"}]});
+    // итоги периода: суммируем по месяцам, чтобы «выбранные месяцы» считались честно
+    const agg={total:0,me:0,other:0,kassa:0,liters:0,litMoney:0,km:0,kmL:0,litUsed:0,cost:0};
+    P.months.forEach(ym=>{ const a=ym+"-01"<P.from?P.from:ym+"-01", b=exLastDay(ym)>P.to?P.to:exLastDay(ym), s=fuelStats(a,b);
+      Object.keys(agg).forEach(k=>agg[k]+=s[k]||0); });
+    FR.push([],[{v:"Итоги по топливу",s:"sec"},{v:"",s:"sec"},{v:"",s:"sec"}]);
+    const kvRow=(k,v,s)=>FR.push([{v:k,s:"td"},{v:"",s:"td"},v===null?{v:"—",s:"td"}:{v,s}]);
+    kvRow("Платил я (входит в расходы «Машина»)",agg.me,"tint"); kvRow("Платили другие (не в ваших расходах)",agg.other,"tint");
+    kvRow("Касса (не в ваших расходах)",agg.kassa,"tint"); kvRow("Всего на топливо, сум",agg.total,"tint");
+    kvRow("Литров",agg.liters||null,"tdec"); kvRow("Средняя цена литра, сум",agg.liters>0?agg.litMoney/agg.liters:null,"tint");
+    kvRow("Проехано, км",agg.km||null,"tint"); kvRow("Фактический расход, л/100 км",agg.kmL>0?agg.litUsed/agg.kmL*100:null,"tdec");
+    kvRow("Стоимость 1 км, сум",agg.km>0?agg.cost/agg.km:null,"tint");
+    FR.push([],[{v:"Расход на отрезке = литры прошлой заправки / проеханные километры × 100. Точнее всего при заправке до полного бака.",s:"hint"}]);
+    sheets.push({name:"Машина",rows:FR,widths:[12,17,14,10,14,12,16,16,30],freeze:4,autoFilter:"A4:I"+fl,tab:"D64545",landscape:true});
   }
 
   const bytes=xlsxBuild(sheets);
