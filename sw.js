@@ -1,5 +1,5 @@
 /* Ежедневник — офлайн-оболочка */
-const CACHE = "ezh-shell-v17";
+const CACHE = "ezh-shell-v18";
 const SHELL = [
   "./",
   "./index.html",
