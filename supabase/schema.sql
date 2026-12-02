@@ -302,3 +302,27 @@ revoke execute on function public.ai_decide(uuid, boolean) from public, anon;
 grant  execute on function public.ai_create_token(text) to authenticated;
 grant  execute on function public.ai_revoke_token(uuid) to authenticated;
 grant  execute on function public.ai_decide(uuid, boolean) to authenticated;
+
+/* ---------- журнал заправок ----------
+   payer: me — связан с расходом «Машина» в entries; other и kassa деньги владельца не трогают */
+create table if not exists public.fuel (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users(id),
+  date       date not null,
+  amount     numeric not null check (amount > 0),
+  cur        text not null default 'UZS' check (cur in ('UZS','USD')),
+  payer      text not null default 'me' check (payer in ('me','other','kassa')),
+  wallet     text check (wallet is null or wallet in ('cash_uzs','card_uzs','cash_usd','card_usd')),
+  liters     numeric check (liters is null or liters > 0),
+  odometer   numeric check (odometer is null or odometer > 0),
+  note       text not null default '',
+  entry_id   uuid references public.entries(id) on delete set null,
+  source     text not null default 'user',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists fuel_user_date on public.fuel (user_id, date);
+create index if not exists fuel_entry on public.fuel (entry_id) where entry_id is not null;
+alter table public.fuel enable row level security;
+drop policy if exists "own fuel" on public.fuel;
+create policy "own fuel" on public.fuel for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
