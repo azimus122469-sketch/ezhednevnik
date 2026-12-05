@@ -582,7 +582,7 @@ const K_SESSION="ezh:session", K_CACHE="ezh:cache", K_QUEUE="ezh:queue",
 
 let session = null;
 let S = {
-  entries: [], goals: [], steps: [], debts: [], fuel: [],
+  entries: [], goals: [], steps: [], debts: [], fuel: [], recurring: [],
   settings: { starts:{}, base:"USD", rate:12600, rateSource:"cbu",
               notifyTime:"21:00", checks:{}, payPct:10, payBase:"all" }
 };
@@ -590,7 +590,7 @@ let queue = [];
 let ui = { tab:"book", gv:"goals", month:ymNow(), filter:"all", wallet:"all", grid:false,
            syncing:false, lastError:null,
            wide:(LS.get("ezh:ver")!=="mobile"), xf:{}, xs:{k:"date",dir:1}, tblAll:false,
-           zoom:parseFloat(LS.get("ezh:zoom"))||1, bv:LS.get("ezh:bv")||"feed", hm:"out", openDays:{} };
+           zoom:parseFloat(LS.get("ezh:zoom"))||1, bv:(["feed","a"].includes(LS.get("ezh:bv"))?LS.get("ezh:bv"):"feed"), hm:"out", openDays:{} };
 
 function ymNow(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); }
 function todayISO(){ const d=new Date();
@@ -664,16 +664,16 @@ async function signUp(email,password){
 }
 function signOut(){
   session=null; LS.del(K_SESSION); LS.del(K_CACHE); LS.del(K_QUEUE); DR={}; LS.del(K_DRAFTS);
-  S={ entries:[], goals:[], steps:[], debts:[], fuel:[], settings:{ starts:{}, base:"USD", rate:12600,
+  S={ entries:[], goals:[], steps:[], debts:[], fuel:[], recurring:[], settings:{ starts:{}, base:"USD", rate:12600,
       rateSource:"cbu", notifyTime:"21:00", checks:{}, payPct:10, payBase:"all" } };
   queue=[]; boot();
 }
 
 /* ---------- кэш и очередь ---------- */
-function cacheSave(){ LS.set(K_CACHE, JSON.stringify({entries:S.entries, goals:S.goals, steps:S.steps, debts:S.debts, fuel:S.fuel, settings:S.settings})); }
+function cacheSave(){ LS.set(K_CACHE, JSON.stringify({entries:S.entries, goals:S.goals, steps:S.steps, debts:S.debts, fuel:S.fuel, recurring:S.recurring, settings:S.settings})); }
 function cacheLoad(){
   try{ const d=JSON.parse(LS.get(K_CACHE)||"null");
-    if(d&&Array.isArray(d.entries)){ S.entries=d.entries; S.goals=d.goals||[]; S.steps=d.steps||[]; S.debts=d.debts||[]; S.fuel=(d.fuel||[]).map(normFuel);
+    if(d&&Array.isArray(d.entries)){ S.entries=d.entries; S.goals=d.goals||[]; S.steps=d.steps||[]; S.debts=d.debts||[]; S.fuel=(d.fuel||[]).map(normFuel); S.recurring=(d.recurring||[]).map(normRecur);
       if(d.settings) S.settings=Object.assign(S.settings,d.settings); return true; }
   }catch(e){}
   return false;
@@ -714,6 +714,7 @@ async function pullAll(){
   try{ const ss=await api("/rest/v1/goal_steps?select=*&order=pos.asc,due.asc"); S.steps=(ss||[]).map(normStep); }catch(e){ partial.push("этапы"); }
   try{ const ds=await api("/rest/v1/debts?select=*&order=created_at.asc"); S.debts=(ds||[]).map(normDebt); }catch(e){ partial.push("долги"); }
   try{ const fs=await api("/rest/v1/fuel?select=*&order=date.asc,created_at.asc"); S.fuel=(fs||[]).map(normFuel); }catch(e){ if(e.status!==404) partial.push("заправки"); }
+  try{ const rs=await api("/rest/v1/recurring?select=*&order=day.asc"); S.recurring=(rs||[]).map(normRecur); }catch(e){ if(e.status!==404) partial.push("платежи"); }
   if(partial.length) toast("Не загрузилось: "+partial.join(", ")+". Показаны сохранённые данные.");
   const st = await api("/rest/v1/settings?select=*&limit=1");
   if(st && st.length){
@@ -721,7 +722,7 @@ async function pullAll(){
     S.settings = { starts:s.starts||{}, base:s.base_cur||"USD", rate:Number(s.rate)||12600,
       rateSource:s.rate_source||"cbu", notifyTime:s.notify_time||"21:00", checks:s.checks||{},
       payPct:Number(s.pay_pct)||10, payBase:s.pay_base||"all",
-      aiModel:s.ai_model==="terra"?"terra":"luna", aiLimit:s.ai_daily_limit==null?1:Number(s.ai_daily_limit) };
+      budgets:s.budgets||{}, aiModel:s.ai_model==="terra"?"terra":"luna", aiLimit:s.ai_daily_limit==null?1:Number(s.ai_daily_limit) };
   } else { await pushSettings(); }
   cacheSave();
 }
@@ -730,7 +731,7 @@ async function pushSettings(){
   await api("/rest/v1/settings",{ method:"POST",
     body:[{ user_id:session.user_id, starts:s.starts, base_cur:s.base, rate:s.rate,
             rate_source:s.rateSource, notify_time:s.notifyTime, checks:s.checks,
-            pay_pct:s.payPct||10, pay_base:s.payBase||"all",
+            pay_pct:s.payPct||10, pay_base:s.payBase||"all", budgets:s.budgets||{},
             start_amount:0, start_cur:"USD" }],
     headers:{Prefer:"resolution=merge-duplicates,return=minimal"} });
 }
@@ -755,8 +756,8 @@ async function flushQueue(){
           headers:{Prefer:"return=minimal"}});
       else if(op.kind==="goal_delete")
         await api("/rest/v1/goals?id=eq."+op.id,{method:"DELETE",headers:{Prefer:"return=minimal"}});
-      else if(/^(step|debt|fuel)_(insert|update|delete)$/.test(op.kind)){
-        const tb = op.kind.startsWith("step") ? "goal_steps" : op.kind.startsWith("fuel") ? "fuel" : "debts", act = op.kind.split("_")[1];
+      else if(/^(step|debt|fuel|recurring)_(insert|update|delete)$/.test(op.kind)){
+        const tb = op.kind.startsWith("step") ? "goal_steps" : op.kind.startsWith("fuel") ? "fuel" : op.kind.startsWith("recurring") ? "recurring" : "debts", act = op.kind.split("_")[1];
         if(act==="insert") await api("/rest/v1/"+tb,{method:"POST",body:[op.row],
           headers:{Prefer:"resolution=merge-duplicates,return=minimal"}});
         else if(act==="update") await api("/rest/v1/"+tb+"?id=eq."+op.id,{method:"PATCH",body:op.row,
@@ -1018,19 +1019,6 @@ function renderSync(){
   else if(queue.length){ el.className="sync warn"; txt="Не отправлено: "+queue.length; }
   else if(ui.lastError){ el.className="sync err"; txt="Нет связи · "+ui.lastError; }
   el.appendChild(document.createTextNode(txt));
-  const b=document.createElement("button");
-  b.className="wbtn"; b.textContent = ui.wide ? "Версия: ПК" : "Версия: телефон";
-  b.title="Переключить между версией для компьютера и для телефона";
-  b.onclick=()=>{ ui.wide=!ui.wide; LS.set("ezh:ver", ui.wide?"pc":"mobile"); applyViewport(); render(); };
-  if(ui.wide){
-    const z=document.createElement("span"); z.className="zbtns";
-    const mk=(t,fn,ttl)=>{ const x=document.createElement("button"); x.className="wbtn"; x.textContent=t; x.title=ttl; x.onclick=fn; return x; };
-    z.appendChild(mk("−",()=>setZoom(ui.zoom-0.1),"Отдалить"));
-    z.appendChild(mk(Math.round(ui.zoom*100)+"%",()=>setZoom(1),"Сбросить масштаб"));
-    z.appendChild(mk("+",()=>setZoom(ui.zoom+0.1),"Приблизить"));
-    el.appendChild(z);
-  }
-  el.appendChild(b);
 }
 /* версия ПК на телефоне: страница раскладывается как на компьютере (ширина 1280), дальше приближать можно щипком или кнопками */
 function applyViewport(){
@@ -1084,6 +1072,7 @@ function renderHeader(){
 
 function viewBook(){
   const box=document.createElement("div");
+  const rb=recurBanner(); if(rb) box.appendChild(rb);
   const bar=document.createElement("div");
   bar.style.cssText="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap";
   const left=document.createElement("div");
@@ -1091,7 +1080,7 @@ function viewBook(){
   left.textContent = ui.wallet==="all" ? "" : walletById(ui.wallet).name;
   bar.appendChild(left);
   const tg=document.createElement("div"); tg.className="bseg";
-  [["feed","Лента"],["a","Таблица"],["b","Сводка"],["c","Карта"]].forEach(([k,t])=>{
+  [["feed","Лента"],["a","Таблица"]].forEach(([k,t])=>{
     const x=document.createElement("button"); x.textContent=t; x.className=ui.bv===k?"on":"";
     x.onclick=()=>{ ui.bv=k; LS.set("ezh:bv",k); render(); }; tg.appendChild(x);
   });
@@ -1479,8 +1468,8 @@ function gridC(listAll){
 
 /* ---------- цели ---------- */
 function goalSeg(){
-  const seg=document.createElement("div"); seg.className="picker two-col"; seg.style.marginBottom="12px";
-  [["goals","Цели"],["debts","Долги"]].forEach(([k,t])=>{
+  const seg=document.createElement("div"); seg.className="picker"; seg.style.marginBottom="12px";
+  [["goals","Цели"],["debts","Долги"],["recur","Платежи"]].forEach(([k,t])=>{
     const b=document.createElement("button"); b.className="pick"+(ui.gv===k?" on":""); b.textContent=t;
     b.onclick=()=>{ ui.gv=k; render(); }; seg.appendChild(b);
   });
@@ -1490,6 +1479,7 @@ function viewGoals(){
   const box=document.createElement("div");
   box.appendChild(goalSeg());
   if(ui.gv==="debts"){ box.appendChild(viewDebts()); return box; }
+  if(ui.gv==="recur"){ box.appendChild(viewRecurring()); return box; }
   const open=S.goals.filter(g=>!g.done).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
   const done=S.goals.filter(g=>g.done);
 
@@ -2179,6 +2169,8 @@ function commitSelf(){
 /* ---------- итоги ---------- */
 function viewSums(){
   const box=document.createElement("div");
+  const fc=forecastBlock(ui.month); if(fc) box.appendChild(fc);
+  box.appendChild(budgetBlock(ui.month));
   box.appendChild(chartBalanceBlock(ui.month));
   box.appendChild(chartSpendBlock(ui.month));
   box.appendChild(paySelfBlock(ui.month));
@@ -2260,8 +2252,7 @@ function kv(k,v){ return '<div class="kv"><span>'+k+"</span><b>"+v+"</b></div>";
 function viewSettings(){
   const box=document.createElement("div");
   const s=S.settings;
-  box.appendChild(themeBlock());
-
+  
   const b1=document.createElement("div"); b1.className="block";
   const stTotal=WALLETS.reduce((t,w)=>t+toBase(Number(s.starts[w.id]||0),w.cur),0);
   const hasSt=WALLETS.some(w=>Number(s.starts[w.id]||0)!==0);
@@ -2358,13 +2349,18 @@ function viewSettings(){
   rs.className="btn ghost"; rs.textContent="Обновить с сервера"; rs.onclick=()=>sync();
   b4.appendChild(rs);
   const exp=document.createElement("button");
-  exp.className="btn ghost"; exp.textContent="Выгрузить файлом"; exp.onclick=exportJSON;
+  exp.className="btn ghost"; exp.textContent="Сохранить резервную копию"; exp.onclick=backupSave;
   b4.appendChild(exp);
+  const imp=document.createElement("button");
+  imp.className="btn ghost"; imp.textContent="Восстановить из копии"; imp.onclick=backupPick;
+  b4.appendChild(imp);
   const out=document.createElement("button");
   out.className="btn danger"; out.textContent="Выйти";
   out.onclick=()=>{ if(confirm("Выйти из аккаунта?")) signOut(); };
   b4.appendChild(out);
   box.appendChild(b4);
+  box.appendChild(viewModeBlock());
+  box.appendChild(themeBlock());
 
   return box;
 }
@@ -2431,8 +2427,8 @@ function aiDrawModel(){
   box.dataset.sig=sig;
   box.innerHTML=
     '<div class="picker two-col" id="aiSw">'+
-      '<button class="pick'+(m==="luna"?" on":"")+'" data-m="luna">Луна<br><span style="font-weight:400;font-size:11.5px">дёшево, для обычных вопросов</span></button>'+
-      '<button class="pick'+(m==="terra"?" on":"")+'" data-m="terra">Терра<br><span style="font-weight:400;font-size:11.5px">умнее, дороже в ~10 раз</span></button>'+
+      '<button class="pick'+(m==="luna"?" on":"")+'" data-m="luna">Экономно<br><span style="font-weight:400;font-size:11.5px">дёшево, для обычных вопросов</span></button>'+
+      '<button class="pick'+(m==="terra"?" on":"")+'" data-m="terra">Умнее<br><span style="font-weight:400;font-size:11.5px">умнее, дороже в ~10 раз</span></button>'+
     '</div>'+
     '<div class="hint" style="margin:8px 0 2px">Сегодня: '+AI.usage.n+' '+aiPlural(AI.usage.n)+', ≈ $'+AI.usage.cost.toFixed(3)+
       (lim>0?' из $'+lim:' (максимум сервера)')+'. Лимит в день, $: '+
@@ -2442,7 +2438,7 @@ function aiDrawModel(){
       const nm=b.dataset.m; if(nm===S.settings.aiModel) return;
       const old=S.settings.aiModel; S.settings.aiModel=nm; cacheSave(); aiDrawModel();
       if(!(await aiSetSetting({ai_model:nm}))){ S.settings.aiModel=old; cacheSave(); aiDrawModel(); }
-      else toast(nm==="terra"?"Теперь отвечает Терра":"Теперь отвечает Луна");
+      else toast(nm==="terra"?"ИИ: режим «Умнее»":"ИИ: режим «Экономно»");
     };
   });
   const li=box.querySelector("#aiLim");
@@ -2589,7 +2585,7 @@ function aiDrawConn(){
 /* ---------- запись ---------- */
 let draft=null;
 function openAdd(){
-  if(ui.tab==="goals"){ if(ui.gv==="debts") openDebt(null); else openGoal(null); return; }
+  if(ui.tab==="goals"){ if(ui.gv==="debts") openDebt(null); else if(ui.gv==="recur") openRecur(null); else openGoal(null); return; }
   openNewEntry();
 }
 function openNewEntry(){
@@ -2682,6 +2678,7 @@ function drawModal(){
   }
   m.querySelector("#mClose").onclick=dismissModal;
   m.querySelector("#fAmt").addEventListener("keydown",ev=>{ if(ev.key==="Enter") commit(false); });
+  sugWire(m); voiceWire(m);
   m.querySelector("#fRate").addEventListener("input",()=>{ draft.rateTouched=true; rateHint("Курс записан вручную."); });
   m.querySelector("#fDate").addEventListener("change",()=>{ readDraft(); rateAuto(true); });
   rateAuto(false);
@@ -2775,7 +2772,8 @@ function commit(isZero){
            wallet:row.wallet,note:row.note,book_rate:bookRate,source:"user"}});
     ui.month=row.date.slice(0,7);
   }
-  cacheSave(); closeModal(); render(); flushThen();
+  const bym=draft.date.slice(0,7);
+  cacheSave(); closeModal(); render(); flushThen(); budgetCheck(col,bym);
 }
 /* ---------- обмен между кошельками ---------- */
 let cdraft=null;
@@ -3036,7 +3034,7 @@ $("#modal").addEventListener("change",drSoon);
 $("#modal").addEventListener("click",drSoon);
 document.addEventListener("visibilitychange",()=>{ if(document.hidden){ clearTimeout(drTimer); drStore(); } });
 window.addEventListener("pagehide",()=>{ clearTimeout(drTimer); drStore(); });
-function closeModalRaw(){ $("#scrim").hidden=true; draft=null; gdraft=null; cdraft=null; sdraft=null; stdraft=null; dbdraft=null; fdraft=null; }
+function closeModalRaw(){ $("#scrim").hidden=true; draft=null; gdraft=null; cdraft=null; sdraft=null; stdraft=null; dbdraft=null; fdraft=null; rdraft=null; }
 /* после успешного сохранения или удаления: черновик этого вида больше не нужен */
 function closeModal(){
   const k=drKind();
@@ -3231,6 +3229,303 @@ function carBlock(ym){
   const add=document.createElement("button"); add.className="btn ghost"; add.style.marginTop="10px"; add.textContent="+ Заправка"; add.onclick=()=>openFuel(null);
   b.appendChild(add);
   b.insertAdjacentHTML("beforeend",'<div class="hint" style="margin-top:8px">Расход считается между заправками: литры прошлой заправки делятся на проеханный путь. Точнее всего, если заправляться до полного бака.</div>');
+  return b;
+}
+
+/* ---------- регулярные платежи ----------
+   Шаблон: название, статья, сумма, кошелёк, число месяца. «Оплатить» создаёт обычную запись и отмечает месяц (paid[ГГГГ-ММ]=id записи). */
+let rdraft=null;
+function normRecur(r){
+  return { id:r.id, title:r.title||"", col:r.col||"byt", amount:Number(r.amount)||0, cur:r.cur||"UZS", wallet:r.wallet||"cash_uzs",
+           day:Math.min(31,Math.max(1,Number(r.day)||1)), note:r.note||"", active:r.active!==false, paid:r.paid||{},
+           created_at:r.created_at||"", updated_at:r.updated_at||r.created_at||"" };
+}
+function recurDueDate(r,ym){ const last=+exLastDay(ym).slice(8); return ym+"-"+String(Math.min(r.day,last)).padStart(2,"0"); }
+/* статус в месяце: paid / overdue / soon (3 дня) / later */
+function recurState(r,ym){
+  if(r.paid&&r.paid[ym]) return "paid";
+  const due=recurDueDate(r,ym), t=todayISO();
+  if(ym<ymNow()) return "overdue";
+  if(ym>ymNow()) return "later";
+  if(due<t) return "overdue";
+  return addDaysISO(t,3)>=due?"soon":"later";
+}
+function recurDue(){ const ym=ymNow(); return (S.recurring||[]).filter(r=>r.active&&["overdue","soon"].includes(recurState(r,ym))); }
+function recurPay(id){
+  const r=S.recurring.find(x=>x.id===id); if(!r) return;
+  const ym=ymNow(), now=nowISO(), w=walletById(r.wallet);
+  const row={id:uuid(),date:todayISO(),col:r.col,amount:r.amount,cur:w.cur,wallet:w.id,note:r.title+(r.note?" · "+r.note:""),book_rate:S.settings.rate,source:"user",created_at:now,updated_at:now};
+  S.entries.push(row);
+  enqueue({kind:"insert",id:row.id,row:{id:row.id,date:row.date,col:row.col,amount:row.amount,cur:row.cur,wallet:row.wallet,note:row.note,book_rate:row.book_rate,source:"user"}});
+  r.paid=Object.assign({},r.paid,{[ym]:row.id}); r.updated_at=now;
+  enqueue({kind:"recurring_update",id:r.id,row:{paid:r.paid,updated_at:now}});
+  cacheSave(); render(); flushThen(); budgetCheck(r.col,ym);
+  toast("Записано: "+r.title+" · "+fmt(r.amount,w.cur));
+}
+function recurUndo(id){
+  const r=S.recurring.find(x=>x.id===id), ym=ymNow(); if(!r||!r.paid[ym]) return;
+  const eid=r.paid[ym]; S.entries=S.entries.filter(x=>x.id!==eid); enqueue({kind:"delete",id:eid});
+  const p=Object.assign({},r.paid); delete p[ym]; r.paid=p; r.updated_at=nowISO();
+  enqueue({kind:"recurring_update",id:r.id,row:{paid:r.paid,updated_at:r.updated_at}});
+  cacheSave(); render(); flushThen(); toast("Оплата отменена, запись удалена");
+}
+/* баннер в тетради: что пора оплатить */
+function recurBanner(){
+  if(ui.month!==ymNow()) return null;
+  const due=recurDue(); if(!due.length) return null;
+  const b=document.createElement("div"); b.className="block"; b.style.cssText="border-left:4px solid var(--amber);padding:12px 14px";
+  b.innerHTML='<div style="font-weight:700;margin-bottom:6px">Пора платить</div>';
+  due.forEach(r=>{
+    const st=recurState(r,ymNow()), row=document.createElement("div"); row.className="tokrow";
+    row.innerHTML='<div class="tn"><b>'+escapeHtml(r.title)+'</b> · '+fmt(r.amount,walletById(r.wallet).cur)+
+      '<div class="tm'+(st==="overdue"?' fx-down':'')+'">'+(st==="overdue"?"просрочено, срок ":"до ")+dmy(recurDueDate(r,ymNow()))+' · '+walletById(r.wallet).name+'</div></div>';
+    const ok=document.createElement("button"); ok.textContent="Оплатить"; ok.style.color="var(--green)"; ok.onclick=()=>recurPay(r.id);
+    row.appendChild(ok); b.appendChild(row);
+  });
+  return b;
+}
+/* экран «Платежи» во вкладке «Цели» */
+function viewRecurring(){
+  const box=document.createElement("div"), ym=ymNow(), list=(S.recurring||[]).slice().sort((a,b)=>a.day-b.day);
+  const b=document.createElement("div"); b.className="block";
+  const act=list.filter(r=>r.active), unpaid=act.filter(r=>recurState(r,ym)!=="paid");
+  const sumUnpaid=unpaid.reduce((s,r)=>s+(colById(r.col).sign<0?(r.cur==="USD"?r.amount*(Number(S.settings.rate)||1):r.amount):0),0);
+  b.innerHTML='<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px"><span style="font-family:var(--serif);font-size:17px;font-weight:700">Регулярные платежи</span>'+
+    '<span style="font-size:12px;color:var(--ink-faint)">'+MONTHS[+ym.slice(5)-1]+': осталось '+unpaid.length+' · '+fmt(sumUnpaid,"UZS")+'</span></div>';
+  if(!list.length) b.insertAdjacentHTML("beforeend",'<div style="font-size:14px;color:var(--ink-soft)">Добавь то, что платишь каждый месяц: аренда, связь, рассрочка. Приложение напомнит и запишет одной кнопкой.</div>');
+  list.forEach(r=>{
+    const st=r.active?recurState(r,ym):"off", c=colById(r.col), w=walletById(r.wallet);
+    const row=document.createElement("div"); row.className="tokrow";
+    const stTxt={paid:'<span style="color:var(--green)">оплачено '+(S.entries.find(e=>e.id===r.paid[ym])?dmy(S.entries.find(e=>e.id===r.paid[ym]).date):"")+'</span>',
+      overdue:'<span class="fx-down">просрочено (срок '+dmy(recurDueDate(r,ym))+')</span>',soon:'<span style="color:var(--amber)">скоро: '+dmy(recurDueDate(r,ym))+'</span>',
+      later:'до '+dmy(recurDueDate(r,ym)),off:'выключен'}[st];
+    row.innerHTML='<div class="tn" style="cursor:pointer">'+ico(colIcon(c),c.color,15)+' <b>'+escapeHtml(r.title)+'</b> · '+fmt(r.amount,w.cur)+
+      '<div class="tm">каждое '+r.day+'-е · '+c.name+' · '+w.name+' · '+stTxt+'</div></div>';
+    row.querySelector(".tn").onclick=()=>openRecur(r.id);
+    if(r.active){
+      const bt=document.createElement("button");
+      if(st==="paid"){ bt.textContent="Отменить"; bt.style.color="var(--ink-soft)"; bt.onclick=()=>recurUndo(r.id); }
+      else { bt.textContent="Оплатить"; bt.style.color="var(--green)"; bt.onclick=()=>recurPay(r.id); }
+      row.appendChild(bt);
+    }
+    b.appendChild(row);
+  });
+  const add=document.createElement("button"); add.className="btn ghost"; add.style.marginTop="12px"; add.textContent="Новый платёж"; add.onclick=()=>openRecur(null);
+  b.appendChild(add); box.appendChild(b);
+  return box;
+}
+function openRecur(id){
+  if(id){ const r=S.recurring.find(x=>x.id===id); if(!r) return; rdraft=Object.assign({},r,{amount:String(r.amount),day:String(r.day)}); }
+  else rdraft={id:null,title:"",col:"byt",amount:"",wallet:"card_uzs",day:String(new Date().getDate()),note:"",active:true,paid:{}};
+  drawRecur();
+}
+function readRecur(){ const m=$("#modal"); if(!m.querySelector("#rT")) return;
+  rdraft.title=m.querySelector("#rT").value; rdraft.amount=m.querySelector("#rA").value; rdraft.day=m.querySelector("#rD").value; rdraft.note=m.querySelector("#rN").value; }
+function drawRecur(){
+  const m=$("#modal");
+  m.innerHTML='<button class="mclose" id="mClose">×</button><h3>'+(rdraft.id?"Регулярный платёж":"Новый регулярный платёж")+'</h3>'+
+    '<div class="field"><label for="rT">Название</label><input id="rT" placeholder="Аренда, интернет, рассрочка" value="'+escapeHtml(rdraft.title)+'"></div>'+
+    '<div class="field"><label>Статья</label><div class="picker" id="rC"></div></div>'+
+    '<div class="two"><div class="field"><label for="rA">Сумма</label><input id="rA" inputmode="decimal" value="'+escapeHtml(rdraft.amount)+'"></div>'+
+    '<div class="field"><label for="rD">Число месяца</label><input id="rD" inputmode="numeric" value="'+escapeHtml(rdraft.day)+'"></div></div>'+
+    '<div class="field"><label>Откуда платить</label><div class="picker two-col" id="rW"></div></div>'+
+    '<div class="field"><label for="rN">Заметка</label><input id="rN" value="'+escapeHtml(rdraft.note)+'"></div>';
+  const pc=m.querySelector("#rC");
+  COLS.forEach(c=>{ const b=document.createElement("button"); b.className="pick"+(rdraft.col===c.id?" on":""); b.innerHTML=ico(c.id,c.color,20)+c.short; b.onclick=()=>{ readRecur(); rdraft.col=c.id; drawRecur(); }; pc.appendChild(b); });
+  const pw=m.querySelector("#rW");
+  WALLETS.forEach(w=>{ const b=document.createElement("button"); b.className="pick"+(rdraft.wallet===w.id?" on":""); b.innerHTML=ico(walletIcon(w),"var(--ink-soft)",18)+w.name; b.onclick=()=>{ readRecur(); rdraft.wallet=w.id; drawRecur(); }; pw.appendChild(b); });
+  if(rdraft.id){ const sw=pickBtns([[true,"Включён"],[false,"Выключен"]],rdraft.active,k=>{ readRecur(); rdraft.active=(k===true||k==="true"); drawRecur(); },"two-col"); sw.style.marginBottom="12px"; m.appendChild(sw); }
+  const ok=document.createElement("button"); ok.className="btn"; ok.textContent="Сохранить"; ok.onclick=commitRecur; m.appendChild(ok);
+  if(rdraft.id){ const del=document.createElement("button"); del.className="btn danger"; del.textContent="Удалить платёж";
+    del.onclick=()=>{ S.recurring=S.recurring.filter(x=>x.id!==rdraft.id); enqueue({kind:"recurring_delete",id:rdraft.id}); cacheSave(); closeModalRaw(); render(); flushThen(); }; m.appendChild(del); }
+  m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
+  $("#scrim").hidden=false;
+}
+function commitRecur(){
+  readRecur();
+  const title=rdraft.title.trim(); if(!title){ toast("Впиши название"); return; }
+  const p=parseAmount(rdraft.amount); if(!p||!(p.amount>0)){ toast("Впиши сумму"); return; }
+  const day=Math.round(cNum(rdraft.day)); if(!(day>=1&&day<=31)){ toast("Число месяца: от 1 до 31"); return; }
+  const now=nowISO(), w=walletById(rdraft.wallet);
+  const data={title,col:rdraft.col,amount:p.amount,cur:w.cur,wallet:w.id,day,note:rdraft.note.trim(),active:rdraft.active!==false};
+  if(rdraft.id){ const r=S.recurring.find(x=>x.id===rdraft.id); Object.assign(r,data,{updated_at:now}); enqueue({kind:"recurring_update",id:r.id,row:Object.assign({},data,{updated_at:now})}); }
+  else{ const row=Object.assign({id:uuid(),paid:{},created_at:now,updated_at:now},data); S.recurring.push(row); enqueue({kind:"recurring_insert",id:row.id,row:Object.assign({id:row.id,paid:{}},data)}); }
+  cacheSave(); closeModalRaw(); render(); flushThen();
+}
+
+/* ---------- лимиты по статьям (в сумах) ---------- */
+function budgetOf(col){ const b=(S.settings.budgets||{})[col]; return Number(b)>0?Number(b):0; }
+function budgetSpentUZS(col,ym){ return rawMonth(ym).filter(e=>e.col===col).reduce((s,e)=>s+(walletById(e.wallet).cur==="USD"?Number(e.amount)*(Number(S.settings.rate)||1):Number(e.amount)),0); }
+function budgetCheck(col,ym){
+  const lim=budgetOf(col); if(!lim||colById(col).sign>0) return;
+  const sp=budgetSpentUZS(col,ym), pct=sp/lim*100;
+  if(pct>=100) setTimeout(()=>toast("«"+colById(col).name+"»: лимит превышен на "+fmt(sp-lim,"UZS")),2300);
+  else if(pct>=80) setTimeout(()=>toast("«"+colById(col).name+"»: потрачено "+Math.round(pct)+"% лимита, осталось "+fmt(lim-sp,"UZS")),2300);
+}
+function budgetBlock(ym){
+  const exp=COLS.filter(c=>c.sign<0), b=document.createElement("div"); b.className="block";
+  const any=exp.some(c=>budgetOf(c.id));
+  b.innerHTML='<div class="chart-head"><h2>Лимиты на месяц</h2></div>';
+  if(!any) b.insertAdjacentHTML("beforeend",'<div style="font-size:14px;color:var(--ink-soft);margin-bottom:10px">Поставь потолок на статью, например «Быт — 2 500 000 сум». Приложение покажет, сколько осталось, и предупредит на 80% и при превышении.</div>');
+  exp.filter(c=>budgetOf(c.id)).forEach(c=>{
+    const lim=budgetOf(c.id), sp=budgetSpentUZS(c.id,ym), pct=Math.min(100,sp/lim*100), over=sp>lim, warn=sp>=lim*0.8;
+    b.insertAdjacentHTML("beforeend",'<div class="stat"><div class="stat-top"><div class="stat-name">'+ico(c.id,c.color,16)+c.name+'</div>'+
+      '<div class="stat-val">'+fmt(sp,"UZS")+' <span style="color:var(--ink-faint);font-weight:400">из '+fmt(lim,"UZS")+'</span></div></div>'+
+      '<div class="bar"><i style="width:'+pct+'%;background:'+(over?"var(--red)":warn?"var(--amber)":c.color)+'"></i></div>'+
+      '<div class="stat-sub'+(over?' fx-down':'')+'">'+(over?"превышено на "+fmt(sp-lim,"UZS"):"осталось "+fmt(lim-sp,"UZS"))+'</div></div>');
+  });
+  const ed=document.createElement("button"); ed.className="btn ghost"; ed.textContent=any?"Изменить лимиты":"Поставить лимиты"; ed.onclick=openBudgets; b.appendChild(ed);
+  return b;
+}
+function openBudgets(){
+  const m=$("#modal"), exp=COLS.filter(c=>c.sign<0);
+  m.innerHTML='<button class="mclose" id="mClose">×</button><h3>Лимиты на месяц</h3><div class="hint" style="margin:-6px 0 12px">В сумах. Пусто или 0 — без лимита. Доллары пересчитываются по курсу в шапке.</div>'+
+    exp.map(c=>'<div class="field"><label for="bg_'+c.id+'">'+c.name+'</label><input id="bg_'+c.id+'" inputmode="decimal" placeholder="без лимита" value="'+(budgetOf(c.id)||"")+'"></div>').join("");
+  const ok=document.createElement("button"); ok.className="btn"; ok.textContent="Сохранить";
+  ok.onclick=()=>{ const nb={}; exp.forEach(c=>{ const p=parseAmount(m.querySelector("#bg_"+c.id).value); if(p&&p.amount>0) nb[c.id]=p.amount; });
+    S.settings.budgets=nb; cacheSave(); enqueue({kind:"settings"}); closeModalRaw(); render(); flushThen(); toast("Лимиты сохранены"); };
+  m.appendChild(ok);
+  m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
+  $("#scrim").hidden=false;
+}
+
+/* ---------- прогноз до конца месяца (оценка) ---------- */
+function forecastBlock(ym){
+  if(ym!==ymNow()) return null;
+  const t=todayISO(), left=+exLastDay(ym).slice(8)-+t.slice(8);
+  const recIds=new Set((S.recurring||[]).flatMap(r=>Object.values(r.paid||{})));
+  const from30=addDaysISO(t,-30), EXP=["real","byt","lich","auto"];
+  const spent30=S.entries.filter(e=>e.date>from30&&e.date<=t&&EXP.includes(e.col)&&!recIds.has(e.id)).reduce((s,e)=>s+eBase(e),0);
+  const daily=spent30/30, unpaid=(S.recurring||[]).filter(r=>r.active&&recurState(r,ym)!=="paid");
+  const recOut=unpaid.filter(r=>colById(r.col).sign<0).reduce((s,r)=>s+toBase(r.amount,walletById(r.wallet).cur),0);
+  const recIn=unpaid.filter(r=>colById(r.col).sign>0).reduce((s,r)=>s+toBase(r.amount,walletById(r.wallet).cur),0);
+  const now=totalBase(), end=now-recOut+recIn-daily*left;
+  const b=document.createElement("div"); b.className="block";
+  b.innerHTML='<div class="chart-head"><h2>Прогноз на конец месяца</h2><div class="chart-delta '+(end<now?"down":"up")+'">'+fmt(end)+'</div></div>'+
+    kv("Сейчас на руках",fmt(now))+
+    (recOut?kv("Ещё оплатить регулярных ("+unpaid.filter(r=>colById(r.col).sign<0).length+")","−"+fmt(recOut)):"")+
+    (recIn?kv("Ожидается регулярного прихода","+"+fmt(recIn)):"")+
+    kv("Обычные траты: "+fmt(daily)+" в день × "+left+" дн.","−"+fmt(daily*left))+
+    '<div class="hint" style="margin-top:8px">Оценка: средний расход за последние 30 дней (без регулярных платежей) плюс неоплаченные регулярные платежи этого месяца. Разовые приходы не учитываются.</div>';
+  return b;
+}
+
+/* ---------- подсказка статьи по заметке ---------- */
+const SUG_RULES=[[/бензин|заправ|топлив|аи-?9\d|азс/i,"auto"],[/мойк|масло|шиномонт|ремонт маш|запчаст|стоянк|штраф/i,"auto"],
+  [/продукт|базар|магазин|коммунал|свет|вода|интернет|связь|аренда кв/i,"byt"],[/кафе|ресторан|одежд|подар|кино|спорт|аптек/i,"lich"],
+  [/закупк|материал|доставк|аренда склад|поставщик/i,"real"],[/зарплат|оплата за|заказ|аванс|выручк/i,"in"]];
+function suggestCol(note){
+  const n=String(note||"").toLowerCase().trim(); if(n.length<3) return null;
+  // по истории: начало заметки (сначала два слова, потом одно) → самая частая статья, минимум 2 раза
+  const ws=n.split(/[\s,.·]+/).filter(Boolean);
+  for(const key of [ws.slice(0,2).join(" "),ws[0]]){
+    if(!key||key.length<3||(key===ws[0]&&ws.length>1&&key===ws.slice(0,2).join(" "))) continue;
+    const cnt={}; S.entries.forEach(e=>{ if(e.note&&!isConv(e)&&e.col!=="self"&&String(e.note).toLowerCase().startsWith(key)) cnt[e.col]=(cnt[e.col]||0)+1; });
+    const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0]; if(best&&best[1]>=2) return best[0];
+  }
+  const r=SUG_RULES.find(([re])=>re.test(n)); return r?r[1]:null;
+}
+const isFuelNote=n=>/бензин|заправ|топлив|аи-?9\d|азс/i.test(String(n||""));
+function sugWire(m){
+  if(!draft||draft.id) return;
+  const note=m.querySelector("#fNote"); if(!note) return;
+  const box=document.createElement("div"); box.id="fSug"; box.style.marginTop="6px"; note.parentElement.appendChild(box);
+  const upd=()=>{
+    box.innerHTML="";
+    const s=suggestCol(note.value);
+    if(s && s!==draft.col){ const c=colById(s), bt=document.createElement("button"); bt.type="button"; bt.className="glink";
+      bt.innerHTML="Похоже на «"+c.name+"» — выбрать"; bt.onclick=()=>{ readDraft(); draft.col=s; drawModal(); }; box.appendChild(bt); }
+    if(isFuelNote(note.value)){ const fb=document.createElement("button"); fb.type="button"; fb.className="glink"; fb.style.marginLeft="10px"; fb.textContent="Внести как заправку";
+      fb.onclick=()=>{ readDraft(); const pa=parseAmount(draft.amount); const pre={date:draft.date,amount:pa&&pa.amount?String(pa.amount):"",wallet:draft.wallet,note:""}; closeModalRaw(); openFuel(null,pre); };
+      box.appendChild(fb); }
+  };
+  note.addEventListener("input",upd); upd();
+}
+
+/* ---------- голосовой ввод: «85 тысяч продукты», «20 долларов бензин» ---------- */
+function parseVoice(text){
+  // в регулярках JS \w и \b не понимают кириллицу, поэтому границы слов задаём пробелами
+  let t=" "+String(text||"").toLowerCase().replace(/ё/g,"е").replace(/,/g,".")+" ", amount=null;
+  const usd=/доллар|\$|бакс/.test(t);
+  const m=t.match(/(\d+(?:[.\s]\d+)*)\s*(миллион[а-я]*|млн|тысяч[а-я]*|тыс\.?|к(?=\s))?/);
+  if(m){ let n=parseFloat(m[1].replace(/\s/g,"")); const mul=m[2]||""; if(/^милл|^млн/.test(mul)) n*=1e6; else if(/^тыс|^к/.test(mul)) n*=1e3; amount=n; t=t.replace(m[0]," "); }
+  const note=(" "+t+" ").replace(/доллар[а-я]*|бакс[а-я]*|сум[а-я]*|\$/g," ")
+    .replace(/\s(на|за|в|потратил[а-я]*|заплатил[а-я]*|купил[а-я]*)(?=\s)/g," ").replace(/\s+/g," ").trim();
+  return {amount,usd,note,col:suggestCol(note)};
+}
+function voiceWire(m){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR||!draft||draft.id) return;
+  const amt=m.querySelector("#fAmt"); if(!amt) return;
+  const bt=document.createElement("button"); bt.type="button"; bt.className="glink"; bt.style.marginTop="4px"; bt.textContent="🎤 Сказать голосом";
+  bt.onclick=()=>{
+    const rec=new SR(); rec.lang="ru-RU"; rec.interimResults=false; rec.maxAlternatives=1;
+    bt.textContent="Слушаю…";
+    rec.onresult=ev=>{ const txt=ev.results[0][0].transcript, p=parseVoice(txt); readDraft();
+      if(p.amount) draft.amount=String(p.amount); if(p.note) draft.note=p.note; if(p.col) draft.col=p.col;
+      if(p.usd){ const w=WALLETS.find(x=>x.cur==="USD"&&x.id.startsWith(draft.wallet.slice(0,4)))||WALLETS.find(x=>x.cur==="USD"); draft.wallet=w.id; }
+      drawModal(); toast("Услышал: «"+txt+"»"); };
+    rec.onerror=()=>{ bt.textContent="🎤 Сказать голосом"; toast("Не получилось распознать: проверь доступ к микрофону"); };
+    rec.onend=()=>{ if(bt.isConnected) bt.textContent="🎤 Сказать голосом"; };
+    try{ rec.start(); }catch(e){ toast("Голосовой ввод недоступен"); }
+  };
+  amt.parentElement.appendChild(bt);
+}
+
+/* ---------- резервная копия: сохранить и восстановить ---------- */
+function backupSave(){
+  const data={app:"ezhednevnik",v:5,saved_at:nowISO(),settings:S.settings,entries:S.entries,goals:S.goals,steps:S.steps,debts:S.debts,fuel:S.fuel||[],recurring:S.recurring||[]};
+  const blob=new Blob([JSON.stringify(data,null,1)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="ezhednevnik-backup-"+todayISO()+".json";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+  toast("Резервная копия сохранена");
+}
+const BK_TABLES=[["entries","Записи","",normEntry],["goals","Цели","goal_",normGoal],["steps","Этапы","step_",normStep],["debts","Долги","debt_",normDebt],["fuel","Заправки","fuel_",normFuel],["recurring","Регулярные платежи","recurring_",normRecur]];
+function backupPick(){
+  const inp=document.createElement("input"); inp.type="file"; inp.accept=".json,application/json"; inp.style.display="none";
+  inp.onchange=()=>{ const f=inp.files&&inp.files[0]; inp.remove(); if(!f) return;
+    const rd=new FileReader(); rd.onload=()=>{ let d=null; try{ d=JSON.parse(rd.result); }catch(e){}
+      if(!d||!Array.isArray(d.entries)){ toast("Это не резервная копия ежедневника"); return; }
+      backupPreview(d); }; rd.readAsText(f); };
+  document.body.appendChild(inp); inp.click();
+}
+/* строка для отправки на сервер: только поля таблицы, пустые даты не шлём */
+function bkRow(o){ const r={}; Object.keys(o).forEach(k=>{ const v=o[k]; if((k==="created_at"||k==="updated_at"||k==="done_at"||k==="due")&&!v) return; r[k]=v; }); return r; }
+function backupPreview(d){
+  const plan=BK_TABLES.map(([key,name,pref,norm])=>{
+    const cur=new Map((S[key]||[]).map(x=>[x.id,x])), rows=(Array.isArray(d[key])?d[key]:[]).filter(x=>x&&x.id).map(norm);
+    const add=rows.filter(r=>!cur.has(r.id)), upd=rows.filter(r=>cur.has(r.id)&&JSON.stringify(norm(cur.get(r.id)))!==JSON.stringify(r));
+    return {key,name,pref,add,upd,total:rows.length};
+  });
+  const m=$("#modal");
+  m.innerHTML='<button class="mclose" id="mClose">×</button><h3>Восстановление из копии</h3>'+
+    '<div class="hint" style="margin:-6px 0 10px">Копия от '+(d.saved_at?dmy(d.saved_at)+"."+d.saved_at.slice(0,4)+" "+hhmm(d.saved_at):"неизвестной даты")+'. Ничего не удаляется: недостающее добавится, изменённое вернётся к версии из копии.</div>'+
+    plan.filter(p=>p.total).map(p=>kv(p.name,p.total+" в копии · новых "+p.add.length+" · изменённых "+p.upd.length)).join("")+
+    '<label style="display:flex;gap:8px;align-items:center;margin:12px 0;font-size:14px"><input type="checkbox" id="bkSet" style="width:auto"> Восстановить и настройки (стартовые остатки, курс, лимиты)</label>';
+  const n=plan.reduce((s,p)=>s+p.add.length+p.upd.length,0);
+  const ok=document.createElement("button"); ok.className="btn"; ok.textContent=n?"Восстановить ("+n+")":"Всё уже на месте";
+  ok.disabled=!n&&!d.settings;
+  ok.onclick=()=>{
+    plan.forEach(p=>{ [...p.add,...p.upd].forEach(r=>{
+      const arr=S[p.key]||(S[p.key]=[]), i=arr.findIndex(x=>x.id===r.id); if(i>=0) arr[i]=r; else arr.push(r);
+      enqueue({kind:p.pref+"insert",id:r.id,row:bkRow(r)}); }); });
+    if(m.querySelector("#bkSet").checked && d.settings){ S.settings=Object.assign({},S.settings,d.settings); enqueue({kind:"settings"}); }
+    cacheSave(); closeModalRaw(); render(); flushThen(); toast("Восстановлено: "+n);
+  };
+  m.appendChild(ok);
+  m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
+  $("#scrim").hidden=false;
+}
+
+/* вид и масштаб — переехали из шапки в «Ещё» */
+function viewModeBlock(){
+  const b=document.createElement("div"); b.className="block"; b.innerHTML="<h2>Вид приложения</h2>";
+  b.appendChild(pickBtns([["pc","Как на компьютере"],["mobile","Как на телефоне"]],ui.wide?"pc":"mobile",k=>{ ui.wide=k==="pc"; LS.set("ezh:ver",ui.wide?"pc":"mobile"); applyViewport(); render(); },"two-col"));
+  if(ui.wide){
+    const z=document.createElement("div"); z.style.cssText="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px";
+    z.innerHTML="<span>Масштаб</span>";
+    [["−",()=>setZoom(ui.zoom-0.1)],[Math.round(ui.zoom*100)+"%",()=>setZoom(1)],["+",()=>setZoom(ui.zoom+0.1)]].forEach(([t,fn])=>{ const x=document.createElement("button"); x.className="mbtn"; x.style.width="auto"; x.style.padding="0 12px"; x.textContent=t; x.onclick=fn; z.appendChild(x); });
+    b.appendChild(z);
+  }
   return b;
 }
 
