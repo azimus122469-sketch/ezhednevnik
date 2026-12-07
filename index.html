@@ -998,6 +998,7 @@ const $ = s => document.querySelector(s);
 
 function render(){
   if(!session) return;
+  navTrack();
   document.body.classList.toggle("wide", ui.wide);
   document.documentElement.style.zoom = (ui.wide && ui.zoom!==1) ? ui.zoom : "";
   renderHeader(); renderSync(); renderDraftBar();
@@ -3964,6 +3965,51 @@ function themeBlock(){
 }
 applyTheme();
 
+/* ---------- кнопка «Назад» (Android) и жест от левого края (iPhone) ----------
+   В истории браузера всегда лежит одна «страховочная» запись. «Назад» снимает её, а мы делаем шаг назад
+   внутри приложения и кладём страховку обратно. Выход — только с главного экрана, вторым нажатием за 2 секунды. */
+const NAV={stack:[],last:null,restoring:false,armed:false,exitAt:0};
+const navKey=()=>ui.tab+"|"+(ui.tab==="goals"?ui.gv:"");
+function navTrack(){
+  const k=navKey();
+  if(NAV.last && NAV.last!==k && !NAV.restoring){ NAV.stack.push(NAV.last); if(NAV.stack.length>40) NAV.stack.shift(); }
+  NAV.last=k;
+}
+function navArm(){
+  if(NAV.armed || !(window.history&&history.pushState)) return;
+  NAV.armed=true;
+  try{ history.replaceState({ezh:"root"},""); history.pushState({ezh:"guard"},""); }catch(e){}
+}
+function navRestore(k){
+  const [tab,gv]=k.split("|");
+  NAV.restoring=true; ui.tab=tab; if(tab==="goals"&&gv) ui.gv=gv; render(); window.scrollTo(0,0); NAV.restoring=false;
+}
+/* один шаг назад; true — шаг сделан, false — мы на главном экране */
+function navBack(){
+  if(!$("#scrim").hidden){ dismissModal(); return true; }
+  while(NAV.stack.length){ const k=NAV.stack.pop(); if(k!==navKey()){ navRestore(k); return true; } }
+  if(ui.tab!=="book"){ navRestore("book|"); NAV.stack=[]; return true; }
+  return false;
+}
+window.addEventListener("popstate",()=>{
+  if(!session || !NAV.armed) return;                 // экран входа: обычное поведение
+  if(navBack()){ try{ history.pushState({ezh:"guard"},""); }catch(e){} return; }
+  if(Date.now()-NAV.exitAt<2000){ NAV.armed=false; history.back(); return; }   // второе нажатие — выход
+  NAV.exitAt=Date.now(); toast("Нажмите «Назад» ещё раз, чтобы выйти");
+  try{ history.pushState({ezh:"guard"},""); }catch(e){}
+});
+/* iPhone: у установленного приложения нет кнопки «Назад» — свайп от левого края вправо делает шаг назад */
+(function(){
+  const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+  if(!iOS) return;
+  let sx=null, sy=0, t0=0;
+  document.addEventListener("touchstart",ev=>{ const t=ev.touches[0]; if(ev.touches.length===1&&t.clientX<24){ sx=t.clientX; sy=t.clientY; t0=Date.now(); } else sx=null; },{passive:true});
+  document.addEventListener("touchend",ev=>{
+    if(sx===null||!session) return; const t=ev.changedTouches[0], dx=t.clientX-sx, dy=Math.abs(t.clientY-sy); sx=null;
+    if(dx>70 && dy<60 && Date.now()-t0<700) navBack();
+  },{passive:true});
+})();
+
 /* ---------- запуск ---------- */
 document.querySelectorAll(".tab").forEach(b=>{
   b.onclick=()=>{ ui.tab=b.dataset.tab; render(); window.scrollTo(0,0); };
@@ -3983,7 +4029,7 @@ async function boot(){
   document.body.classList.remove("auth");
   $("#view").className="wrap";
   $("#hdr").hidden=false; $("#tabbar").hidden=false;
-  queueLoad(); cacheLoad(); render();
+  queueLoad(); cacheLoad(); render(); navArm();
   await sync();
   fetchCbuRate();
   fillRates().then(r=>{ if(r&&r.done) toast("Курс на дату проставлен старым записям: "+r.done); });
