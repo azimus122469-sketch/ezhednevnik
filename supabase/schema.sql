@@ -348,3 +348,6 @@ create index if not exists recurring_user on public.recurring (user_id, day);
 alter table public.recurring enable row level security;
 drop policy if exists "own recurring" on public.recurring;
 create policy "own recurring" on public.recurring for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+/* ---------- имя владельца для ИИ-помощника ---------- */
+alter table public.settings add column if not exists owner_name text not null default '';

@@ -485,7 +485,7 @@ function modelInfo(key: string) {
     ? { key: "terra", id: Deno.env.get("OPENAI_MODEL_TERRA") || "gpt-6.1-terra", inp: 1.0, cached: 0.05, out: 5.0 }
     : { key: "luna", id: Deno.env.get("OPENAI_MODEL_LUNA") || "gpt-6-luna", inp: 0.1, cached: 0.01, out: 0.5 };
 }
-// Настройки под владельца задаются секретами функции, в коде ничего личного: OWNER_NAME (имя), TZ_OFFSET_HOURS (часовой пояс, по умолчанию 5 = Ташкент)
+// Имя владельца берётся из settings.owner_name (или секрета OWNER_NAME); часовой пояс — секрет TZ_OFFSET_HOURS (по умолчанию 5 = Ташкент)
 const OWNER_NAME = Deno.env.get("OWNER_NAME") || "";
 const TZ_H = Number.isFinite(Number(Deno.env.get("TZ_OFFSET_HOURS"))) && Deno.env.get("TZ_OFFSET_HOURS") ? Number(Deno.env.get("TZ_OFFSET_HOURS")) : 5;
 const TZ_ISO = (TZ_H >= 0 ? "+" : "-") + String(Math.abs(Math.trunc(TZ_H))).padStart(2, "0") + ":00";
@@ -508,10 +508,11 @@ const scrub = (s: string) => s.replace(/sk-[A-Za-z0-9_\-]{6,}/g, "sk-…").slice
 const cut = (s: string) => (s.length > 12000 ? s.slice(0, 12000) + "…[обрезано]" : s);
 class OpenAIError extends Error {}
 
-function systemPrompt() {
+function systemPrompt(ownerName = "") {
+  const name = ownerName || OWNER_NAME;
   const d = new Date(Date.now() + TZ_H * 3600 * 1000);
   const wd = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"][d.getUTCDay()];
-  return `Ты — ИИ-помощник личного денежного ежедневника. ${OWNER_NAME ? "Владельца зовут " + OWNER_NAME + ". " : ""}Отвечай по-русски, коротко и прямо.
+  return `Ты — ИИ-помощник личного денежного ежедневника. ${name ? "Владельца зовут " + name + ". " : ""}Отвечай по-русски, коротко и прямо.
 Сегодня ${d.toISOString().slice(0, 10)}, ${wd} (UTC${TZ_H >= 0 ? "+" : ""}${TZ_H}). Даты в инструментах — ГГГГ-ММ-ДД.
 
 ${DESCRIBE}
@@ -556,7 +557,7 @@ async function openaiCall(model: string, key: string, instructions: string, inpu
     try { j = JSON.parse(txt); } catch { /* не JSON */ }
     if (!r.ok) {
       if (r.status === 401) throw new OpenAIError("OpenAI не принял ключ. Проверь секрет OPENAI_API_KEY.");
-      if (r.status === 403 || r.status === 404) throw new OpenAIError(`Модель «${model}» недоступна для этого ключа. Выбери другую в переключателе (Луна/Терра) или задай имя секретом OPENAI_MODEL_LUNA / OPENAI_MODEL_TERRA.`);
+      if (r.status === 403 || r.status === 404) throw new OpenAIError(`Модель «${model}» недоступна для этого ключа. Выбери другой режим («Экономно»/«Умнее») или задай имя секретом OPENAI_MODEL_LUNA / OPENAI_MODEL_TERRA.`);
       if (r.status === 429) throw new OpenAIError("Лимит OpenAI: слишком частые запросы или закончился баланс.");
       throw new OpenAIError(`OpenAI вернул ошибку ${r.status}: ${scrub(String(j?.error?.message || txt || ""))}`);
     }
@@ -647,7 +648,7 @@ async function handleChat(req: Request) {
       return { role: r.role, content: a ? `${r.content}\n[предложение: ${a.status}${a.error ? ": " + a.error : ""}]` : r.content };
     });
     const ctx: Ctx = { tokenId: null, userId: uid };
-    const instructions = systemPrompt();
+    const instructions = systemPrompt(String(settings.owner_name || "").trim().slice(0, 60));
     const t0 = Date.now();
     let text = "", proposed = 0, finished = false;
     for (let step = 0; step < MAX_STEPS; step++) {
