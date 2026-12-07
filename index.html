@@ -1103,7 +1103,7 @@ function viewBook(){
     e.innerHTML='<div class="empty"><b>Здесь пусто</b>Нажми «плюс» внизу и запиши первую сумму.</div>';
     box.appendChild(e); return box;
   }
-  const body = ui.bv==="a" ? gridA() : ui.bv==="b" ? gridB(listAll) : ui.bv==="c" ? gridC(listAll) : feedList(list);
+  const body = ui.bv==="a" ? gridA() : feedList(list);
   if(ui.bv==="feed" && ui.wide && window.innerWidth>=1000){
     const g=document.createElement("div"); g.className="bookgrid";
     const side=document.createElement("div"); side.className="side"; side.appendChild(monthCard());
@@ -1366,103 +1366,6 @@ function gridA(){
       ' · движение с обменом и выплатами '+(cur[c].net<0?"−":"+")+fmt(Math.abs(cur[c].net),c)+'</div>').join("")
     : "Нет данных";
   box.appendChild(sm);
-  return box;
-}
-
-/* Б. Сводка месяца: статьи по неделям, доля расходов и сравнение с прошлым месяцем */
-function gridB(listAll){
-  const ym=ui.month, N=daysInMonth(ym), first=wdIdx(ym+"-01"), nW=Math.floor((N-1+first)/7)+1;
-  const weeks=[]; for(let k=0;k<nW;k++) weeks.push([]);
-  listAll.forEach(e=>{ const dn=parseInt(e.date.slice(8,10),10); weeks[Math.floor((dn-1+first)/7)].push(e); });
-  const W=weeks.map(sumsOf), M=sumsOf(listAll);
-  const prevYm=shiftMonth(ym,-1), P=sumsOf(walletFilter(monthEntries(prevYm)));
-  const lab=k=>{ const a=Math.max(1,k*7-first+1), b=Math.min(N,k*7-first+7); return a===b?String(a):a+"–"+b; };
-  const rows=COLS.map(c=>({id:c.id,name:c.name,color:c.color,get:x=>x.c[c.id],kind:c.id==="in"?"inc":"exp",filter:c.id}));
-  rows.push({name:"Расходы всего",color:"var(--ink-soft)",get:x=>x.exp,kind:"exp",sum:true});
-  rows.push({name:"Прибыль",color:"var(--green)",get:x=>x.profit,kind:"inc",sum:true,profit:true});
-  if(M.self>0||P.self>0) rows.push({name:"Выплачено себе",color:"var(--teal)",get:x=>x.self,kind:"exp"});
-  let head='<tr><th>Статья</th>'; for(let k=0;k<nW;k++) head+='<th>'+lab(k)+'</th>';
-  head+='<th>Месяц</th><th>Доля расходов</th><th>Прошлый мес.</th><th>Δ</th></tr>';
-  let body="";
-  rows.forEach(r=>{
-    const m=r.get(M), p=r.get(P);
-    body+='<tr class="'+(r.sum?"sum":"")+'"><td class="rl" '+(r.filter?'data-f="'+r.filter+'"':'')+' style="--c:'+r.color+'">'+(r.sum?"":"<i></i>")+r.name+'</td>';
-    weeks.forEach((_,k)=>{ const v=r.get(W[k]);
-      body+= Math.abs(v)<0.005 ? '<td class="nul'+(r.filter?' cl':'')+'" '+(r.filter?'data-f="'+r.filter+'"':'')+'>·</td>'
-        : '<td class="'+(r.filter?'cl':'')+'" '+(r.filter?'data-f="'+r.filter+'"':'')+' style="color:'+(r.sum?'inherit':r.color)+'">'+fmtShort(v)+'</td>'; });
-    body+='<td style="font-weight:700;color:'+(r.profit&&m<0?"var(--red)":"inherit")+'">'+fmtShort(m)+'</td>';
-    if(r.kind==="exp" && !r.sum && r.id && r.id!=="in" && M.exp>0){
-      const pct=Math.round(m/M.exp*100);
-      body+='<td class="share"><span class="sbar" style="--c:'+r.color+';width:'+Math.max(2,pct*0.5)+'px"></span>'+pct+'%</td>';
-    }else body+='<td class="nul">·</td>';
-    body+='<td style="color:var(--ink-soft)">'+(Math.abs(p)<0.005?"·":fmtShort(p))+'</td>';
-    if(Math.abs(p)<0.005) body+='<td class="nul">·</td>';
-    else{ const dp=Math.round((m-p)/Math.abs(p)*100), good=(r.kind==="inc")?dp>=0:dp<=0;
-      body+='<td class="'+(dp===0?"nul":good?"dlt-up":"dlt-dn")+'">'+(dp>0?"+":"")+dp+'%</td>'; }
-    body+='</tr>';
-  });
-  const wrap=document.createElement("div"); wrap.className="gridwrap";
-  wrap.innerHTML='<table class="gt" style="min-width:720px"><thead>'+head+'</thead><tbody>'+body+'</tbody></table>';
-  wrap.querySelectorAll("[data-f]").forEach(td=>td.onclick=()=>{ ui.filter=td.dataset.f; ui.bv="a"; LS.set("ezh:bv","a"); render(); });
-  const box=document.createElement("div"); box.appendChild(wrap);
-  const note=document.createElement("div"); note.className="hint"; note.style.marginTop="8px";
-  note.textContent="Недели считаются с понедельника, суммы в "+(S.settings.base==="USD"?"долларах":"сумах")+" по курсу в шапке. Нажми на статью, чтобы открыть её записи в таблице.";
-  box.appendChild(note); return box;
-}
-
-/* В. Карта месяца: календарь, цвет клетки = сколько потрачено (или заработано) за день */
-function gridC(listAll){
-  const ym=ui.month, N=daysInMonth(ym), first=wdIdx(ym+"-01"), days=aggDays(listAll);
-  const mode=ui.hm==="in"?"in":"out", col=mode==="in"?"--green":"--red";
-  const val=d=>d?(mode==="in"?d.inc:d.spent):0;
-  const mx=Math.max(1,...Object.values(days).map(val));
-  const box=document.createElement("div");
-  const top=document.createElement("div"); top.className="hm-top";
-  top.innerHTML='<b style="font-family:var(--serif);font-size:16px">'+(mode==="in"?"Сколько заработано по дням":"Сколько потрачено по дням")+'</b>';
-  const sg=document.createElement("div"); sg.className="bseg";
-  [["out","Расходы"],["in","Приход"]].forEach(([k,t])=>{ const x=document.createElement("button"); x.textContent=t; x.className=mode===k?"on":"";
-    x.onclick=()=>{ ui.hm=k; render(); }; sg.appendChild(x); });
-  top.appendChild(sg); box.appendChild(top);
-  const cal=document.createElement("div"); cal.className="cal";
-  WDM.forEach(w=>{ const h=document.createElement("div"); h.className="wh"; h.textContent=w; cal.appendChild(h); });
-  for(let i=0;i<first;i++){ const e=document.createElement("div"); e.className="hc blank"; cal.appendChild(e); }
-  const today=todayISO();
-  for(let d=1;d<=N;d++){
-    const iso=ym+"-"+String(d).padStart(2,"0"), a=days[iso], v=val(a);
-    const c=document.createElement("div");
-    c.className="hc"+(a?"":" emp")+(iso===today?" today":"");
-    if(v>0) c.style.background="color-mix(in srgb, var("+col+") "+Math.round(12+v/mx*60)+"%, var(--card))";
-    c.innerHTML='<i>'+d+'</i><b>'+(v>0?fmtShort(v):(a?"·":""))+'</b>';
-    if(a) c.onclick=()=>openDay(iso);
-    cal.appendChild(c);
-  }
-  box.appendChild(cal);
-  // итоги карты
-  const ds=Object.values(days), M=sumsOf(listAll);
-  const elapsed = ym===ymNow() ? parseInt(todayISO().slice(8,10),10) : N;
-  const top1=ds.slice().sort((x,y)=>y.spent-x.spent)[0], best=ds.slice().sort((x,y)=>y.inc-x.inc)[0];
-  const empty=Array.from({length:elapsed},(_,i)=>ym+"-"+String(i+1).padStart(2,"0")).filter(k=>!days[k]).length;
-  const dl=iso=>parseInt(iso.slice(8,10),10)+" "+MONTHS_GEN[parseInt(iso.slice(5,7),10)-1];
-  const st=document.createElement("div"); st.className="stats";
-  const stat=(l,v)=>'<div class="stat"><small>'+l+'</small><b>'+v+'</b></div>';
-  st.innerHTML=stat("Расходы за месяц",fmtShort(M.exp))+stat("Приход за месяц",fmtShort(M.inc))+
-    stat("Средний расход в день",fmtShort(M.exp/Math.max(1,elapsed)))+
-    stat("Самый дорогой день",top1&&top1.spent>0?dl(top1.date)+" · "+fmtShort(top1.spent):"—")+
-    stat("Самый денежный день",best&&best.inc>0?dl(best.date)+" · "+fmtShort(best.inc):"—")+
-    stat("Дней без записей",String(empty));
-  box.appendChild(st);
-  // на что ушли деньги
-  if(M.exp>0){
-    const blk=document.createElement("div"); blk.className="block"; blk.style.marginTop="14px";
-    let bar='<div class="stack">', lg='<div class="legend">';
-    COLS.filter(c=>c.sign<0&&M.c[c.id]>0).forEach(c=>{
-      const pct=M.c[c.id]/M.exp*100;
-      bar+='<i style="width:'+pct+'%;background:'+c.color+'"></i>';
-      lg+='<span><i style="background:'+c.color+'"></i>'+c.name+' '+Math.round(pct)+'% · '+fmtShort(M.c[c.id])+'</span>';
-    });
-    blk.innerHTML='<h2>На что ушли деньги</h2>'+bar+'</div>'+lg+'</div>';
-    box.appendChild(blk);
-  }
   return box;
 }
 
@@ -3929,14 +3832,6 @@ function exportBlock(){
   return b;
 }
 
-function exportJSON(){
-  const blob=new Blob([JSON.stringify({v:4,settings:S.settings,entries:S.entries,goals:S.goals,steps:S.steps,debts:S.debts},null,2)],
-    {type:"application/json"});
-  const a=document.createElement("a");
-  a.href=URL.createObjectURL(blob); a.download="ezhednevnik-"+todayISO()+".json"; a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  toast("Файл выгружен");
-}
 function escapeHtml(s){
   return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }

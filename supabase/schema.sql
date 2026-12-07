@@ -326,3 +326,25 @@ create index if not exists fuel_entry on public.fuel (entry_id) where entry_id i
 alter table public.fuel enable row level security;
 drop policy if exists "own fuel" on public.fuel;
 create policy "own fuel" on public.fuel for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+/* ---------- лимиты по статьям и регулярные платежи ---------- */
+alter table public.settings add column if not exists budgets jsonb not null default '{}'::jsonb;
+create table if not exists public.recurring (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users(id),
+  title      text not null check (length(title) between 1 and 200),
+  col        text not null check (col in ('in','real','byt','lich','auto')),
+  amount     numeric not null check (amount > 0),
+  cur        text not null default 'UZS' check (cur in ('UZS','USD')),
+  wallet     text not null default 'cash_uzs' check (wallet in ('cash_uzs','card_uzs','cash_usd','card_usd')),
+  day        integer not null check (day between 1 and 31),
+  note       text not null default '',
+  active     boolean not null default true,
+  paid       jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists recurring_user on public.recurring (user_id, day);
+alter table public.recurring enable row level security;
+drop policy if exists "own recurring" on public.recurring;
+create policy "own recurring" on public.recurring for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
