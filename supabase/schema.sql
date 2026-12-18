@@ -10,7 +10,7 @@ create table if not exists public.entries (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null default auth.uid() references auth.users(id),
   date       date not null,
-  col        text not null check (col in ('in','gift','alloc','real','byt','lich','auto','cout','cin','self','fam')),
+  col        text not null check (col in ('in','gift','alloc','real','byt','lich','auto','cout','cin','self','fam','famin')),
   amount     numeric not null check (amount >= 0),
   cur        text not null default 'UZS' check (cur in ('UZS','USD')),
   note       text default '',
@@ -355,7 +355,7 @@ alter table public.settings add column if not exists owner_name text not null de
 -- Виды прихода: gift = подарок, alloc = «выделено мне» (в прибыль не входят). Для баз, созданных раньше.
 alter table public.entries drop constraint if exists entries_col_check;
 alter table public.entries add constraint entries_col_check
-  check (col in ('in','gift','alloc','real','byt','lich','auto','cout','cin','self','fam'));
+  check (col in ('in','gift','alloc','real','byt','lich','auto','cout','cin','self','fam','famin'));
 -- Кто именно заплатил за заправку (payer = other)
 alter table public.fuel add column if not exists who text not null default '';
 
@@ -386,22 +386,28 @@ create policy "own bank delete" on public.bank_inbox for delete to authenticated
 -- вставляет только сервер (service role): политики на insert для пользователей нет
 
 -- ===================== Семья =====================
--- Личное остаётся личным: entries, settings и прочее по-прежнему видит только владелец.
--- В семье видны только семейные операции; взносы других — только если владелец семьи разрешил (show_shares).
+-- Главный (владелец семьи) видит все записи участников: их приходы и расходы приходят ему в ленту.
+-- Участник видит только своё. Цели, долги, платежи, настройки и прочее главного участникам не видны:
+-- таблицы goals, debts, recurring, settings, fuel по-прежнему «каждый видит только своё».
+-- Передача денег внутри семьи — пара записей: у отдавшего fam, у получившего famin (общий conv_id),
+-- в смете семьи это не приход и не расход.
+alter table public.entries add column if not exists cat  text not null default '';  -- семейная статья (у участников)
+alter table public.entries add column if not exists peer uuid;                      -- кому / от кого при передаче в семье
+
 create table if not exists public.families (
   id          uuid primary key default gen_random_uuid(),
   name        text not null default 'Наша семья',
   owner_id    uuid not null references auth.users(id),
-  show_shares boolean not null default true,
-  cats        jsonb not null default '["Продукты","Коммуналка","Дети","Дом","Здоровье","Транспорт","Другое"]'::jsonb,
+  cats        jsonb not null default '["Продукты","Быт","Коммуналка","Транспорт","Такси","Машина","Подписки","Дети","Здоровье","Одежда","Кафе","Другое"]'::jsonb,
   created_at  timestamptz not null default now()
 );
 create table if not exists public.family_members (
   family_id uuid not null references public.families(id) on delete cascade,
   user_id   uuid not null references auth.users(id) on delete cascade,
   name      text not null,
-  role      text not null default 'member' check (role in ('owner','member','child')),
+  role      text not null default 'member' check (role in ('owner','member')),
   color     text not null default '#3B5BDB',
+  ai_limit  numeric not null default 0.3 check (ai_limit >= 0 and ai_limit <= 5),  -- $ в день на ИИ-ввод участника
   joined_at timestamptz not null default now(),
   primary key (family_id, user_id)
 );
@@ -409,29 +415,13 @@ create unique index if not exists family_members_one on public.family_members (u
 create table if not exists public.family_invites (
   code       text primary key,
   family_id  uuid not null references public.families(id) on delete cascade,
-  role       text not null default 'member' check (role in ('member','child')),
+  email      text not null,
   created_by uuid not null references auth.users(id),
   expires_at timestamptz not null,
   used_by    uuid references auth.users(id),
   used_at    timestamptz
 );
-create table if not exists public.family_ops (
-  id         uuid primary key default gen_random_uuid(),
-  family_id  uuid not null references public.families(id) on delete cascade,
-  author     uuid not null default auth.uid() references auth.users(id),
-  date       date not null,
-  kind       text not null check (kind in ('contrib','spend')),
-  cat        text not null default '',
-  amount     numeric not null check (amount > 0),
-  cur        text not null default 'UZS' check (cur = 'UZS'),
-  source     text not null default 'kassa' check (source in ('kassa','pocket')),
-  note       text not null default '',
-  entry_id   uuid,              -- личная запись автора «В семью» (видна только автору)
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  check (kind = 'spend' or source = 'kassa')
-);
-create index if not exists family_ops_fam_date on public.family_ops (family_id, date);
+create index if not exists family_invites_email on public.family_invites (lower(email));
 
 create or replace function public.my_family() returns uuid
 language sql stable security definer set search_path to 'public' as $$
@@ -439,11 +429,18 @@ language sql stable security definer set search_path to 'public' as $$
 create or replace function public.my_family_role() returns text
 language sql stable security definer set search_path to 'public' as $$
   select role from public.family_members where user_id = auth.uid() $$;
+-- true, если вошедший — главный семьи, в которой состоит p_user (и это не он сам)
+create or replace function public.is_family_owner_of(p_user uuid) returns boolean
+language sql stable security definer set search_path to 'public' as $$
+  select exists (select 1 from public.family_members m join public.families f on f.id = m.family_id
+                 where m.user_id = p_user and f.owner_id = auth.uid() and p_user <> auth.uid()) $$;
+create or replace function public.auth_email() returns text
+language sql stable security definer set search_path to 'public' as $$
+  select lower(email) from auth.users where id = auth.uid() $$;
 
 alter table public.families enable row level security;
 alter table public.family_members enable row level security;
 alter table public.family_invites enable row level security;
-alter table public.family_ops enable row level security;
 drop policy if exists "family read" on public.families;
 create policy "family read" on public.families for select to authenticated using (id = public.my_family());
 drop policy if exists "members read" on public.family_members;
@@ -451,31 +448,9 @@ create policy "members read" on public.family_members for select to authenticate
 drop policy if exists "invites owner" on public.family_invites;
 create policy "invites owner" on public.family_invites for select to authenticated
   using (family_id = public.my_family() and public.my_family_role() = 'owner');
-drop policy if exists "ops read" on public.family_ops;
-create policy "ops read" on public.family_ops for select to authenticated using (
-  family_id = public.my_family()
-  and (kind = 'spend' or author = auth.uid()
-       or exists (select 1 from public.families f where f.id = family_id and f.show_shares)));
-drop policy if exists "ops add" on public.family_ops;
-create policy "ops add" on public.family_ops for insert to authenticated with check (
-  family_id = public.my_family() and author = auth.uid() and public.my_family_role() in ('owner','member'));
-drop policy if exists "ops edit own" on public.family_ops;
-create policy "ops edit own" on public.family_ops for update to authenticated
-  using (author = auth.uid() and family_id = public.my_family())
-  with check (author = auth.uid() and family_id = public.my_family());
-drop policy if exists "ops delete own" on public.family_ops;
-create policy "ops delete own" on public.family_ops for delete to authenticated
-  using (author = auth.uid() and family_id = public.my_family());
-
--- итоги кассы по месяцам: суммы без разбивки по людям (нужны, когда взносы скрыты)
-create or replace function public.family_totals() returns table (ym text, contrib numeric, spend_kassa numeric, spend_pocket numeric)
-language sql stable security definer set search_path to 'public' as $$
-  select to_char(date, 'YYYY-MM'),
-         coalesce(sum(amount) filter (where kind = 'contrib'), 0),
-         coalesce(sum(amount) filter (where kind = 'spend' and source = 'kassa'), 0),
-         coalesce(sum(amount) filter (where kind = 'spend' and source = 'pocket'), 0)
-  from public.family_ops where family_id = public.my_family()
-  group by 1 order by 1 $$;
+-- главный читает записи участников (только читает: менять их может лишь сам участник)
+drop policy if exists "family owner reads members" on public.entries;
+create policy "family owner reads members" on public.entries for select to authenticated using (public.is_family_owner_of(user_id));
 
 create or replace function public.family_create(p_name text, p_me text) returns uuid
 language plpgsql security definer set search_path to 'public' as $$
@@ -489,16 +464,28 @@ begin
   return f;
 end $$;
 
-create or replace function public.family_invite(p_role text default 'member') returns text
+-- приглашение по почте: только на эту почту можно зарегистрироваться и вступить, 7 дней
+create or replace function public.family_invite(p_email text) returns text
 language plpgsql security definer set search_path to 'public', 'extensions' as $$
-declare c text;
+declare c text; e text := lower(trim(coalesce(p_email, '')));
 begin
-  if public.my_family_role() is distinct from 'owner' then raise exception 'Приглашать может только владелец семьи'; end if;
+  if public.my_family_role() is distinct from 'owner' then raise exception 'Приглашать может только главный'; end if;
+  if e !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Впишите почту человека'; end if;
+  if (select count(*) from public.family_invites where family_id = public.my_family() and used_by is null and expires_at > now()) >= 10 then
+    raise exception 'Слишком много открытых приглашений'; end if;
   c := upper(substr(translate(encode(gen_random_bytes(8), 'base64'), '+/=0O1Il', ''), 1, 6));
-  insert into public.family_invites(code, family_id, role, created_by, expires_at)
-  values (c, public.my_family(), case when p_role = 'child' then 'child' else 'member' end, auth.uid(), now() + interval '24 hours');
+  insert into public.family_invites(code, family_id, email, created_by, expires_at)
+  values (c, public.my_family(), e, auth.uid(), now() + interval '7 days');
   return c;
 end $$;
+
+-- для экрана вступления: название семьи и имя главного по приглашению на мою почту
+create or replace function public.family_pending() returns table (code text, family_name text, owner_name text)
+language sql stable security definer set search_path to 'public' as $$
+  select i.code, f.name, m.name from public.family_invites i join public.families f on f.id = i.family_id
+  join public.family_members m on m.family_id = f.id and m.role = 'owner'
+  where lower(i.email) = public.auth_email() and i.used_by is null and i.expires_at > now()
+  order by i.expires_at desc limit 1 $$;
 
 create or replace function public.family_join(p_code text, p_me text) returns uuid
 language plpgsql security definer set search_path to 'public' as $$
@@ -506,11 +493,17 @@ declare i public.family_invites%rowtype; colors text[] := array['#B4478B','#0E93
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
   if public.my_family() is not null then raise exception 'Вы уже состоите в семье'; end if;
-  select * into i from public.family_invites where code = upper(trim(p_code)) for update;
-  if not found or i.used_by is not null or i.expires_at < now() then raise exception 'Код не подходит или устарел'; end if;
+  if nullif(trim(coalesce(p_code, '')), '') is null then
+    select * into i from public.family_invites where lower(email) = public.auth_email() and used_by is null and expires_at > now()
+      order by expires_at desc limit 1 for update;
+  else
+    select * into i from public.family_invites where code = upper(replace(trim(p_code), '-', '')) for update;
+  end if;
+  if not found or i.used_by is not null or i.expires_at < now() then raise exception 'Приглашение не найдено или устарело'; end if;
+  if lower(i.email) is distinct from public.auth_email() then raise exception 'Это приглашение для другой почты'; end if;
   update public.family_invites set used_by = auth.uid(), used_at = now() where code = i.code;
   insert into public.family_members(family_id, user_id, name, role, color)
-  values (i.family_id, auth.uid(), coalesce(nullif(trim(p_me), ''), 'Участник'), i.role,
+  values (i.family_id, auth.uid(), coalesce(nullif(trim(p_me), ''), 'Участник'), 'member',
           colors[1 + (select count(*) from public.family_members where family_id = i.family_id) % 5]);
   return i.family_id;
 end $$;
@@ -522,9 +515,9 @@ begin
   if f is null then return; end if;
   if public.my_family_role() = 'owner' then
     if exists (select 1 from public.family_members where family_id = f and user_id <> auth.uid()) then
-      raise exception 'Сначала уберите других участников: владелец выходит последним';
+      raise exception 'Сначала уберите участников: главный выходит последним';
     end if;
-    delete from public.families where id = f;   -- семья из одного человека удаляется целиком
+    delete from public.families where id = f;
   else
     delete from public.family_members where family_id = f and user_id = auth.uid();
   end if;
@@ -533,25 +526,92 @@ end $$;
 create or replace function public.family_remove(p_user uuid) returns void
 language plpgsql security definer set search_path to 'public' as $$
 begin
-  if public.my_family_role() is distinct from 'owner' then raise exception 'Убирать может только владелец семьи'; end if;
+  if public.my_family_role() is distinct from 'owner' then raise exception 'Убирать может только главный'; end if;
   if p_user = auth.uid() then raise exception 'Себя убрать нельзя'; end if;
   delete from public.family_members where family_id = public.my_family() and user_id = p_user;
 end $$;
 
-create or replace function public.family_set(p_name text default null, p_show_shares boolean default null, p_cats jsonb default null) returns void
+create or replace function public.family_set(p_name text default null, p_cats jsonb default null) returns void
 language plpgsql security definer set search_path to 'public' as $$
 begin
-  if public.my_family_role() is distinct from 'owner' then raise exception 'Менять настройки семьи может только владелец'; end if;
+  if public.my_family_role() is distinct from 'owner' then raise exception 'Менять настройки семьи может только главный'; end if;
   update public.families set
     name = coalesce(nullif(trim(p_name), ''), name),
-    show_shares = coalesce(p_show_shares, show_shares),
     cats = case when p_cats is not null and jsonb_typeof(p_cats) = 'array' and jsonb_array_length(p_cats) between 1 and 30 then p_cats else cats end
   where id = public.my_family();
 end $$;
 
-revoke execute on function public.my_family(), public.my_family_role(), public.family_totals(), public.family_create(text,text),
-  public.family_invite(text), public.family_join(text,text), public.family_leave(), public.family_remove(uuid),
-  public.family_set(text,boolean,jsonb) from public, anon;
-grant execute on function public.my_family(), public.my_family_role(), public.family_totals(), public.family_create(text,text),
-  public.family_invite(text), public.family_join(text,text), public.family_leave(), public.family_remove(uuid),
-  public.family_set(text,boolean,jsonb) to authenticated;
+create or replace function public.family_set_member(p_user uuid, p_name text default null, p_ai_limit numeric default null) returns void
+language plpgsql security definer set search_path to 'public' as $$
+begin
+  if public.my_family_role() is distinct from 'owner' then raise exception 'Менять участников может только главный'; end if;
+  update public.family_members set
+    name = coalesce(nullif(trim(p_name), ''), name),
+    ai_limit = case when p_ai_limit is null then ai_limit else least(greatest(p_ai_limit, 0), 5) end
+  where family_id = public.my_family() and user_id = p_user;
+end $$;
+
+-- передача денег члену семьи: запись «Отдано» у меня и «Получено» у него, одним действием
+create or replace function public.family_transfer(p_to uuid, p_amount numeric, p_wallet text, p_date date, p_note text default '') returns uuid
+language plpgsql security definer set search_path to 'public' as $$
+declare f uuid := public.my_family(); c text; k uuid := gen_random_uuid(); me_name text; to_name text; e uuid := gen_random_uuid();
+begin
+  if f is null then raise exception 'Вы не в семье'; end if;
+  if p_to = auth.uid() or not exists (select 1 from public.family_members where family_id = f and user_id = p_to) then
+    raise exception 'Получатель не из вашей семьи'; end if;
+  if not (p_amount > 0) then raise exception 'Сумма должна быть больше нуля'; end if;
+  if p_wallet not in ('cash_uzs','card_uzs','cash_usd','card_usd') then raise exception 'Неизвестный кошелёк'; end if;
+  c := case when p_wallet like '%usd' then 'USD' else 'UZS' end;
+  select name into me_name from public.family_members where user_id = auth.uid();
+  select name into to_name from public.family_members where user_id = p_to;
+  insert into public.entries(id, user_id, date, col, amount, cur, wallet, note, source, conv_id, peer)
+  values (e, auth.uid(), coalesce(p_date, current_date), 'fam', p_amount, c, p_wallet,
+          left('Передано: ' || to_name || case when coalesce(p_note,'') <> '' then ' · ' || p_note else '' end, 300), 'user', k, p_to);
+  insert into public.entries(user_id, date, col, amount, cur, wallet, note, source, conv_id, peer)
+  values (p_to, coalesce(p_date, current_date), 'famin', p_amount, c, case when c = 'USD' then 'cash_usd' else 'cash_uzs' end,
+          left('Получено от: ' || me_name || case when coalesce(p_note,'') <> '' then ' · ' || p_note else '' end, 300), 'user', k, auth.uid());
+  return e;
+end $$;
+-- отменить передачу: удаляются обе записи пары (может любой из двоих)
+create or replace function public.family_transfer_delete(p_conv uuid) returns void
+language plpgsql security definer set search_path to 'public' as $$
+begin
+  if not exists (select 1 from public.entries where conv_id = p_conv and user_id = auth.uid() and col in ('fam','famin')) then
+    raise exception 'Передача не найдена'; end if;
+  delete from public.entries where conv_id = p_conv and col in ('fam','famin');
+end $$;
+
+-- для участника: курс главного (курс задаёт только главный)
+create or replace function public.family_owner_rate() returns table (rate numeric, rate_source text)
+language sql stable security definer set search_path to 'public' as $$
+  select s.rate, s.rate_source from public.settings s join public.families f on f.owner_id = s.user_id
+  where f.id = public.my_family() $$;
+-- для участника: сколько семья потратила за месяц (только сумма, без разбивки по людям)
+create or replace function public.family_spent(p_ym text) returns table (uzs numeric, usd numeric)
+language sql stable security definer set search_path to 'public' as $$
+  select coalesce(sum(e.amount) filter (where e.cur = 'UZS'), 0), coalesce(sum(e.amount) filter (where e.cur = 'USD'), 0)
+  from public.entries e join public.family_members m on m.user_id = e.user_id and m.family_id = public.my_family()
+  where to_char(e.date, 'YYYY-MM') = p_ym and e.col in ('real','byt','lich','auto') $$;
+
+-- регистрация закрыта, кроме почт, которые главный пригласил в семью
+create or replace function public.block_new_signups() returns trigger
+language plpgsql security definer set search_path to '' as $$
+begin
+  if exists (select 1 from public.family_invites i where lower(i.email) = lower(new.email) and i.used_by is null and i.expires_at > now()) then
+    return new;
+  end if;
+  raise exception 'Регистрация закрыта';
+end $$;
+drop trigger if exists block_new_signups on auth.users;
+create trigger block_new_signups before insert on auth.users for each row execute function public.block_new_signups();
+
+revoke execute on function public.my_family(), public.my_family_role(), public.is_family_owner_of(uuid), public.auth_email(),
+  public.family_create(text,text), public.family_invite(text), public.family_pending(), public.family_join(text,text),
+  public.family_leave(), public.family_remove(uuid), public.family_set(text,jsonb), public.family_set_member(uuid,text,numeric),
+  public.family_transfer(uuid,numeric,text,date,text), public.family_transfer_delete(uuid), public.family_owner_rate(),
+  public.family_spent(text), public.block_new_signups() from public, anon;
+grant execute on function public.my_family(), public.my_family_role(), public.is_family_owner_of(uuid), public.auth_email(),
+  public.family_create(text,text), public.family_invite(text), public.family_pending(), public.family_join(text,text),
+  public.family_leave(), public.family_remove(uuid), public.family_set(text,jsonb), public.family_set_member(uuid,text,numeric),
+  public.family_transfer(uuid,numeric,text,date,text), public.family_transfer_delete(uuid), public.family_owner_rate(),
+  public.family_spent(text) to authenticated;
