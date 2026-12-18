@@ -208,6 +208,21 @@
   .stitle.done{color:var(--ink-faint);text-decoration:line-through}
   .sdue{font-size:11.5px;color:var(--ink-soft);margin-top:1px}
   .sdue.late{color:var(--red);font-weight:600}
+  .aibar{display:flex;gap:6px;align-items:stretch;margin-bottom:4px}
+  .aibar input{flex:1;min-width:0}
+  .aimic,.aigo{border:1px solid var(--edge);background:var(--card);color:var(--blue);border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
+  .aimic{width:46px;display:flex;align-items:center;justify-content:center;flex:none}
+  .aimic.rec{background:var(--red);border-color:var(--red);color:#fff;animation:aipulse 1.1s ease-in-out infinite}
+  @keyframes aipulse{50%{opacity:.6}}
+  .aigo{padding:0 12px;font-size:13.5px;flex:none}
+  .aigo:disabled{opacity:.6}
+  #aiHint{margin-bottom:14px}
+  .field.need>label{color:var(--red)}
+  .field.need .picker,.field.need input{box-shadow:0 0 0 2px var(--red);border-radius:10px}
+  .need-hint{font-size:12px;color:var(--red);margin-top:5px;font-weight:600}
+  .row.ofuel{background:var(--card-2)}
+  .row.ofuel .r-sum{opacity:.85}
+  .row.ofuel .r-bal{color:var(--ink-faint)}
   .glink{font-size:12.5px;color:var(--blue);background:none;border:none;padding:6px 0;cursor:pointer;font-weight:600}
   .debt-sum{display:flex;justify-content:space-between;padding:6px 0;font-size:14px}
   .debt-sum b{font-variant-numeric:tabular-nums}
@@ -285,6 +300,8 @@
   .bseg{display:inline-flex;border:1px solid var(--edge);border-radius:9px;overflow:hidden;background:var(--card)}
   .bseg button{border:none;background:transparent;padding:7px 11px;font:inherit;font-size:13px;color:var(--ink-soft);cursor:pointer;white-space:nowrap}
   .bseg button.on{background:var(--ink);color:var(--paper)}
+  .inc-kind{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--ink-soft)}
+  .inc-kind .bseg button{padding:7px 10px}
   .gt{min-width:560px}
   .gt thead th{background:var(--card);border-top:3px solid var(--tc,transparent)}
   .gt thead th:first-child,.gt thead th:last-child{border-top-color:transparent}
@@ -503,7 +520,7 @@ if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(SUPABASE_URL) || !SUPABASE_KEY){
 }
 
 const COLS = [
-  { id:"in",   name:"Приход",     short:"Приход",  color:"var(--green)",  sign:+1 },
+  { id:"in",   name:"Доход от дел", short:"Приход",  color:"var(--green)",  sign:+1 },
   { id:"real", name:"Реализация", short:"Реализ.", color:"var(--blue)",   sign:-1 },
   { id:"byt",  name:"Быт",        short:"Быт",     color:"var(--amber)",  sign:-1 },
   { id:"lich", name:"Личное",     short:"Личное",  color:"var(--violet)", sign:-1 },
@@ -516,7 +533,17 @@ const CONV_COLS = [
 ];
 /* выплата себе: отдельная запись, не входит ни в приход, ни в обычные расходы */
 const SELF_COL = { id:"self", name:"Себе", short:"Себе", color:"var(--teal)", sign:-1 };
-const colById = id => COLS.find(c => c.id === id) || CONV_COLS.find(c => c.id === id)
+/* виды прихода: «Приход» (in) — доход от дел, входит в прибыль и «Плачу себе».
+   Подарок и «Выделено мне» пополняют кошелёк, но в прибыль не входят. */
+const XIN_COLS = [
+  { id:"gift",  name:"Подарок",      short:"Подарок",  color:"var(--green)", sign:+1, xin:true },
+  { id:"alloc", name:"Выделено мне", short:"Выделено", color:"var(--green)", sign:+1, xin:true }
+];
+const INC_KINDS = [["in","Доход от дел"],["gift","Подарок"],["alloc","Выделено мне"]];
+const isInc = col => col==="in" || col==="gift" || col==="alloc";
+/* фильтр по статье: «Приход» показывает все три вида прихода */
+const colMatch = (col,f) => f==="in" ? isInc(col) : col===f;
+const colById = id => COLS.find(c => c.id === id) || XIN_COLS.find(c => c.id === id) || CONV_COLS.find(c => c.id === id)
                       || (id==="self" ? SELF_COL : null) || COLS[0];
 const isConv = e => e.col==="cout" || e.col==="cin";
 /* курсовая разница обмена, в сумах: «получено минус отдано», оба по учётному курсу.
@@ -547,6 +574,8 @@ const ICONS = {
   lich: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
   auto: '<path d="M5 17h14a1 1 0 0 0 1-1v-3.5a1.5 1.5 0 0 0-1.1-1.4L17.5 10l-1.6-3A2 2 0 0 0 14.1 6H9.9a2 2 0 0 0-1.8 1L6.5 10l-1.4 1.1A1.5 1.5 0 0 0 4 12.5V16a1 1 0 0 0 1 1z"/><circle cx="8" cy="17" r="1.7"/><circle cx="16" cy="17" r="1.7"/><path d="M6.5 10h11"/>',
   conv: '<path d="M4 8h14l-3-3"/><path d="M20 16H6l3 3"/>',
+  gift: '<rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M5 12.5V20h14v-7.5"/><path d="M12 8v12"/><path d="M12 8c-1.5-3.5-5.5-4-5.5-1.5S10 8 12 8c2 0 5.5 0 5.5-1.5S13.5 4.5 12 8z"/>',
+  alloc: '<path d="M12 3v9"/><path d="M8.5 8.5L12 12l3.5-3.5"/><path d="M3 14h3.5l2 3h7l2-3H21v6H3z"/>',
   self: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9"/><path d="M14.6 9.6c-.4-.9-1.4-1.4-2.6-1.4-1.5 0-2.6.8-2.6 1.9 0 2.7 5.4 1.2 5.4 3.9 0 1.1-1.1 1.9-2.8 1.9-1.3 0-2.4-.6-2.8-1.6"/>',
   cash: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',
   card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/><path d="M7 15h4"/>'
@@ -906,7 +935,7 @@ function monthEntries(ym){
 }
 /* обмены не входят ни в приход, ни в расход */
 function monthTotals(ym){
-  const t={}; COLS.forEach(c=>t[c.id]=0);
+  const t={}; COLS.forEach(c=>t[c.id]=0); XIN_COLS.forEach(c=>t[c.id]=0);
   rawMonth(ym).forEach(e=>{ if(isConv(e) || !(e.col in t)) return;
     t[e.col]+=eBase(e); });
   return t;
@@ -1064,8 +1093,9 @@ function renderHeader(){
   COLS.forEach(c=>{
     const b=document.createElement("button");
     b.className="chip"+(ui.filter===c.id?" on":"");
+    const cv=c.id==="in"?t.in+t.gift+t.alloc:t[c.id];
     b.innerHTML=ico(c.id,c.color,15)+'<span>'+c.short+
-                '</span> <b style="color:'+c.color+'">'+fmtShort(t[c.id])+'</b>';
+                '</span> <b style="color:'+c.color+'">'+fmtShort(cv)+'</b>';
     b.onclick=()=>{ ui.filter = ui.filter===c.id?"all":c.id; render(); };
     chips.appendChild(b);
   });
@@ -1097,7 +1127,12 @@ function viewBook(){
   if(ui.wallet!=="all") listAll=listAll.filter(e=> e.conv
     ? (e.out.wallet===ui.wallet || e.inn.wallet===ui.wallet) : e.wallet===ui.wallet);
   let list=listAll;
-  if(ui.filter!=="all") list=list.filter(e=>!e.conv && e.col===ui.filter);
+  if(ui.filter!=="all") list=list.filter(e=>!e.conv && colMatch(e.col,ui.filter));
+  // заправки за чужой счёт: только в ленте, только без фильтра по кошельку
+  if(ui.bv==="feed" && ui.wallet==="all" && ["all","auto","in"].includes(ui.filter)){
+    const of=otherFuel(ui.month);
+    if(of.length){ list=list.concat(of).sort((a,b)=>a.date===b.date?(a.ofuel?1:0)-(b.ofuel?1:0):(a.date<b.date?-1:1)); }
+  }
 
   if(!list.length){
     const e=document.createElement("div"); e.className="ledger";
@@ -1193,9 +1228,29 @@ function feedList(list){
   let last="";
   list.forEach(e=>{
     if(e.date!==last){ last=e.date; wrap.appendChild(dayHead(e.date, days[e.date])); }
-    wrap.appendChild(e.conv ? convRow(e) : entryRow(e));
+    if(e.ofuel) ofuelRows(e.f).forEach(r=>wrap.appendChild(r));
+    else wrap.appendChild(e.conv ? convRow(e) : entryRow(e));
   });
   return wrap;
+}
+/* заправки за чужой счёт за месяц (для ленты) */
+function otherFuel(ym){ return (S.fuel||[]).filter(f=>f.payer==="other"&&f.date.slice(0,7)===ym).map(f=>({ofuel:true,id:"of_"+f.id,date:f.date,f})); }
+const fuelWho=f=>f.who||"другой человек";
+function ofuelRows(f){
+  const d=f.date.slice(8,10)+"."+f.date.slice(5,7), cur=f.cur||"UZS", out=[];
+  const mk=(sumHtml,color,icon,note)=>{
+    const row=document.createElement("div"); row.className="row ofuel"; row.tabIndex=0;
+    row.innerHTML='<div class="r-date">'+d+'</div><div class="r-mid">'+
+      '<div class="r-sum" style="color:'+color+'">'+ico(icon,color,17)+sumHtml+'</div>'+
+      '<div class="r-note">'+note+'</div><div class="r-meta">за чужой счёт, кошельки не тронуты</div></div>'+
+      '<div class="r-bal" title="Остаток не меняется">—</div>';
+    row.onclick=()=>openFuel(f.id); row.onkeydown=ev=>{ if(ev.key==="Enter") openFuel(f.id); };
+    return row; };
+  if(ui.filter!=="in") out.push(mk("− "+fmt(f.amount,cur),"var(--red)","auto",
+    "Машина · оплатил "+escapeHtml(fuelWho(f))+" · ⛽ "+(f.liters>0?fmtL(f.liters)+" л":"топливо")+(f.note?" · "+escapeHtml(f.note):"")));
+  if(ui.filter!=="auto") out.push(mk("+ "+fmt(f.amount,cur),"var(--green)","alloc",
+    "Выделено мне · "+escapeHtml(fuelWho(f))+" · на бензин"));
+  return out;
 }
 /* ---------- виды тетради: Тетрадь (А), Сводка (Б), Карта (В) ---------- */
 const WDM=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
@@ -1221,9 +1276,10 @@ function aggDays(list){
   return days;
 }
 function sumsOf(list){
-  const r={c:{},self:0,exp:0,inc:0}; COLS.forEach(c=>r.c[c.id]=0);
+  const r={c:{},self:0,exp:0,inc:0,gift:0,alloc:0}; COLS.forEach(c=>r.c[c.id]=0);
   list.forEach(e=>{
     if(e.conv) return;
+    if(e.col==="gift"||e.col==="alloc"){ r[e.col]+=baseOf(e); return; }
     if(e.col in r.c){ const b=baseOf(e); r.c[e.col]+=b; if(e.col==="in") r.inc+=b; else r.exp+=b; }
     else if(e.col==="self") r.self+=baseOf(e);
   });
@@ -1245,6 +1301,8 @@ function monthCard(){
   h+='<div class="kv"><span>Расходы всего</span><b>'+fmtShort(t.exp)+'</b></div>'+
      '<div class="kv"><span>Прибыль</span><b style="color:var(--'+(t.profit<0?"red":"green")+')">'+fmtShort(t.profit)+'</b></div>'+
      '<div class="kv"><span>Выплачено себе</span><b>'+fmtShort(t.self)+'</b></div>';
+  if(t.gift) h+='<div class="kv"><span>Подарки (не в прибыли)</span><b>'+fmtShort(t.gift)+'</b></div>';
+  if(t.alloc) h+='<div class="kv"><span>Выделено мне (не в прибыли)</span><b>'+fmtShort(t.alloc)+'</b></div>';
   b.innerHTML=h; return b;
 }
 
@@ -1260,7 +1318,7 @@ function xRows(){
             walletName:w.name,rate:Number(e.book_rate)>0?Number(e.book_rate):0,note:e.note||"",src:e.source==="ai"?"помощник":"я",wrun:bal[e.wallet]};
   });
   if(!ui.tblAll) rows=rows.filter(r=>r.date.slice(0,7)===ui.month);
-  if(ui.filter!=="all") rows=rows.filter(r=>r.col===ui.filter);
+  if(ui.filter!=="all") rows=rows.filter(r=>colMatch(r.col,ui.filter));
   if(ui.wallet!=="all") rows=rows.filter(r=>r.wallet===ui.wallet);
   return rows;
 }
@@ -1361,7 +1419,7 @@ function gridA(){
   box.appendChild(wrap);
   // итоги по видимым строкам: каждая валюта отдельно, без пересчёта по курсу
   const cur={}; rows.forEach(r=>{ const c=cur[r.cur]||(cur[r.cur]={inc:0,exp:0,net:0}); c.net+=r.sum;
-    if(r.col==="in") c.inc+=r.sum; else if(COLS.some(x=>x.id===r.col)) c.exp+=-r.sum; });
+    if(isInc(r.col)) c.inc+=r.sum; else if(COLS.some(x=>x.id===r.col)) c.exp+=-r.sum; });
   const sm=document.createElement("div"); sm.className="xsum";
   sm.innerHTML=Object.keys(cur).length ? Object.keys(cur).map(c=>'<div><b>'+(c==="USD"?"Доллары":"Сумы")+':</b> приход '+fmt(cur[c].inc,c)+' · расход '+fmt(cur[c].exp,c)+
       ' · движение с обменом и выплатами '+(cur[c].net<0?"−":"+")+fmt(Math.abs(cur[c].net),c)+'</div>').join("")
@@ -1980,7 +2038,7 @@ function paySelfBlock(ym){
     '<div class="chart-delta" style="color:var(--ink)">'+fmt(due)+'</div></div>'+
     '<div class="two"><div class="field" style="margin-bottom:8px"><label for="psPct">Доля от прибыли</label>'+
       '<select id="psPct">'+opts+'</select></div>'+
-    '<div class="field" style="margin-bottom:8px"><label for="psBase">Прибыль = приход</label>'+
+    '<div class="field" style="margin-bottom:8px"><label for="psBase">Прибыль = доход от дел</label>'+
       '<select id="psBase"><option value="all"'+(payBase()==="all"?" selected":"")+'>минус все расходы</option>'+
       '<option value="real"'+(payBase()==="real"?" selected":"")+'>минус реализацию</option></select></div></div>'+
     kv("Прибыль месяца",(profit<0?"−":"")+fmt(Math.abs(profit)))+
@@ -2081,7 +2139,8 @@ function viewSums(){
   box.appendChild(carBlock(ui.month));
   const t=monthTotals(ui.month);
   const spent=COLS.filter(c=>c.sign<0).reduce((s,c)=>s+t[c.id],0);
-  const income=t.in;
+  const income=t.in, xin=t.gift+t.alloc;
+  const ofu=otherFuel(ui.month).reduce((a,x)=>a+toBase(fuelUZS(x.f),"UZS"),0);
 
   const b1=document.createElement("div"); b1.className="block";
   b1.innerHTML="<h2>Куда ушли деньги</h2>";
@@ -2089,7 +2148,8 @@ function viewSums(){
   else COLS.filter(c=>c.sign<0).forEach(c=>{
     const val=t[c.id], pct=spent?Math.round(val/spent*100):0;
     const tops=topNotes(ui.month,c.id);
-    const sub=tops.length?tops.map(x=>escapeHtml(x[0])+" "+fmtShort(x[1])).join(" · "):"без меток";
+    let sub=tops.length?tops.map(x=>escapeHtml(x[0])+" "+fmtShort(x[1])).join(" · "):"без меток";
+    if(c.id==="auto"&&ofu>0) sub+=' · <span style="color:var(--ink)">ещё '+fmtShort(ofu)+' бензина оплатили другие</span>';
     b1.innerHTML+='<div class="stat"><div class="stat-top">'+
       '<div class="stat-name">'+ico(c.id,c.color,16)+c.name+'</div>'+
       '<div class="stat-val">'+fmt(val)+' <span style="color:var(--ink-faint);font-weight:400">'+pct+'%</span></div>'+
@@ -2100,12 +2160,17 @@ function viewSums(){
 
   const b2=document.createElement("div"); b2.className="block";
   b2.innerHTML="<h2>Месяц в цифрах</h2>"+
-    kv("Приход",fmt(income))+kv("Все расходы",fmt(spent))+
-    kv(income-spent>=0?"Отложилось":"Ушло сверх прихода",fmt(Math.abs(income-spent)))+
+    kv("Доход от дел",fmt(income))+
+    (t.gift?kv("Подарки",fmt(t.gift)):"")+
+    (t.alloc?kv("Выделено мне деньгами",fmt(t.alloc)):"")+
+    (ofu?kv("Оплачено за меня (бензин)",fmt(ofu)):"")+
+    kv("Все расходы",fmt(spent))+
+    kv(income+xin-spent>=0?"Отложилось":"Ушло сверх прихода",fmt(Math.abs(income+xin-spent)))+
     kv("Записей",String(monthEntries(ui.month).length))+
     kv("Обменов",String(monthEntries(ui.month).filter(e=>e.conv).length))+
     (monthFx(ui.month).n?kv("Курсовая разница (не доход и не расход)",'<span class="'+fxClass(monthFx(ui.month).sum)+'">'+fxText(monthFx(ui.month).sum)+'</span>'):"")+
-    kv("Остаток на сегодня",fmt(totalBase()));
+    kv("Остаток на сегодня",fmt(totalBase()))+
+    '<div class="hint" style="margin-top:8px">Прибыль и «Плачу себе» считаются только от дохода от дел. Подарки и выделенные деньги пополняют кошелёк, но прибылью не считаются.</div>';
   box.appendChild(b2);
 
   const b3=document.createElement("div"); b3.className="block";
@@ -2510,12 +2575,13 @@ function drawModal(){
   const m=$("#modal");
   m.innerHTML='<button class="mclose" id="mClose" aria-label="Закрыть">×</button>'+
     "<h3>"+(draft.id?"Запись":"Новая запись")+"</h3>"+
-    '<div class="field"><label>Куда</label><div class="picker" id="pick"></div></div>'+
-    '<div class="field"><label for="fAmt">Сумма</label>'+
+    '<div id="aiBar"></div>'+
+    '<div class="field" id="fColF"><label>Куда</label><div class="picker" id="pick"></div><div id="incKind"></div></div>'+
+    '<div class="field" id="fAmtF"><label for="fAmt">Сумма</label>'+
       '<input id="fAmt" inputmode="decimal" placeholder="650" value="'+escapeHtml(draft.amount)+'">'+
       '<div class="quick" id="quick"></div></div>'+
-    '<div class="field"><label>Откуда деньги</label><div class="picker two-col" id="wpick"></div></div>'+
-    '<div class="field"><label for="fNote">Метка</label>'+
+    '<div class="field" id="fWalF"><label>'+(isInc(draft.col)?"Куда пришли деньги":"Откуда деньги")+'</label><div class="picker two-col" id="wpick"></div></div>'+
+    '<div class="field" id="fNoteF"><label for="fNote">Метка</label>'+
       '<input id="fNote" placeholder="нал, бензин, продукты" value="'+escapeHtml(draft.note)+'"></div>'+
     '<div class="field"><label for="fDate">Дата</label>'+
       '<input id="fDate" type="date" value="'+draft.date+'"></div>'+
@@ -2525,18 +2591,31 @@ function drawModal(){
   const pick=m.querySelector("#pick");
   COLS.forEach(c=>{
     const b=document.createElement("button");
-    b.className="pick"+(draft.col===c.id?" on":"");
-    if(draft.col===c.id) b.style.borderColor=c.color;
+    const on=c.id==="in"?isInc(draft.col):draft.col===c.id;
+    b.className="pick"+(on?" on":"");
+    if(on) b.style.borderColor=c.color;
     b.innerHTML=ico(c.id,c.color,22)+c.short;
-    b.onclick=()=>{ readDraft(); draft.col=c.id; drawModal(); };
+    b.onclick=()=>{ readDraft(); if(!(c.id==="in"&&isInc(draft.col))) draft.col=c.id; aiClear("col"); drawModal(); };
     pick.appendChild(b);
   });
+  if(isInc(draft.col)){
+    const ik=m.querySelector("#incKind");
+    ik.innerHTML='<div class="inc-kind"><span>Вид прихода</span></div>';
+    const seg=document.createElement("div"); seg.className="bseg";
+    INC_KINDS.forEach(([k,t])=>{ const x=document.createElement("button"); x.type="button"; x.textContent=t; x.className=draft.col===k?"on":"";
+      x.onclick=()=>{ readDraft(); draft.col=k; drawModal(); }; seg.appendChild(x); });
+    ik.firstChild.appendChild(seg);
+    ik.insertAdjacentHTML("beforeend",'<div class="hint">'+(draft.col==="in"
+      ?"Заработок: входит в прибыль и в «Плачу себе»."
+      :(draft.col==="gift"?"Подарок пополняет кошелёк, но в прибыль и «Плачу себе» не входит."
+        :"Деньги, которые вам дали на что-то (родители, партнёр). Кошелёк пополняют, в прибыль не входят."))+'</div>');
+  }
   const wp=m.querySelector("#wpick");
   WALLETS.forEach(w=>{
     const b=document.createElement("button");
     b.className="pick"+(draft.wallet===w.id?" on":"");
     b.innerHTML=ico(walletIcon(w),"var(--ink-soft)",20)+w.name;
-    b.onclick=()=>{ readDraft(); draft.wallet=w.id; drawModal(); };
+    b.onclick=()=>{ readDraft(); draft.wallet=w.id; aiClear("wallet"); drawModal(); };
     wp.appendChild(b);
   });
   const q=m.querySelector("#quick");
@@ -2582,7 +2661,7 @@ function drawModal(){
   }
   m.querySelector("#mClose").onclick=dismissModal;
   m.querySelector("#fAmt").addEventListener("keydown",ev=>{ if(ev.key==="Enter") commit(false); });
-  sugWire(m); voiceWire(m);
+  sugWire(m); aiWire(m);
   m.querySelector("#fRate").addEventListener("input",()=>{ draft.rateTouched=true; rateHint("Курс записан вручную."); });
   m.querySelector("#fDate").addEventListener("change",()=>{ readDraft(); rateAuto(true); });
   rateAuto(false);
@@ -2658,6 +2737,7 @@ function commit(isZero){
     if(!p||!p.amount){ toast("Впиши сумму"); return; }
     amount=p.amount;
   }
+  if(!draft.wallet){ toast(isInc(col)?"Выберите, куда пришли деньги":"Выберите, откуда деньги"); return; }
   const w=walletById(draft.wallet);
   const now=nowISO();
   const rv=cNum(draft.rate), prev=draft.id?(S.entries.find(x=>x.id===draft.id)||{}).book_rate:null;
@@ -2938,7 +3018,7 @@ $("#modal").addEventListener("change",drSoon);
 $("#modal").addEventListener("click",drSoon);
 document.addEventListener("visibilitychange",()=>{ if(document.hidden){ clearTimeout(drTimer); drStore(); } });
 window.addEventListener("pagehide",()=>{ clearTimeout(drTimer); drStore(); });
-function closeModalRaw(){ $("#scrim").hidden=true; draft=null; gdraft=null; cdraft=null; sdraft=null; stdraft=null; dbdraft=null; fdraft=null; rdraft=null; }
+function closeModalRaw(){ aiStop(); $("#scrim").hidden=true; draft=null; gdraft=null; cdraft=null; sdraft=null; stdraft=null; dbdraft=null; fdraft=null; rdraft=null; }
 /* после успешного сохранения или удаления: черновик этого вида больше не нужен */
 function closeModal(){
   const k=drKind();
@@ -2957,14 +3037,16 @@ async function flushThen(){
 /* ---------- машина: журнал заправок ----------
    Каждая заправка: сумма, литры, пробег, кто платил.
    «Я» — создаётся обычный расход «Машина» (уменьшает кошелёк, входит в расходы), заправка ссылается на него.
-   «Другой человек» и «Касса» — только запись в журнале: кошельки, доход и расходы не меняются. */
+   «Другой человек» и «Касса» — только запись в журнале: кошельки, доход и расходы не меняются.
+   Заправка за чужой счёт показывается в ленте двумя строками (расход «Машина» и «Выделено мне»),
+   но это показ, а не записи: остатки, прибыль и «Плачу себе» она не трогает. */
 const PAYERS=[["me","Я сам"],["other","Другой человек"],["kassa","Касса (бизнес)"]];
 const payerName=p=>(PAYERS.find(x=>x[0]===p)||PAYERS[0])[1];
 let fdraft=null;
 function normFuel(f){
   return { id:f.id, date:f.date, amount:Number(f.amount)||0, cur:f.cur||"UZS", payer:["me","other","kassa"].includes(f.payer)?f.payer:"me",
            wallet:f.wallet||null, liters:f.liters==null?null:Number(f.liters), odometer:f.odometer==null?null:Number(f.odometer),
-           note:f.note||"", entry_id:f.entry_id||null, source:f.source||"user", created_at:f.created_at||"", updated_at:f.updated_at||f.created_at||"" };
+           note:f.note||"", who:f.who||"", entry_id:f.entry_id||null, source:f.source||"user", created_at:f.created_at||"", updated_at:f.updated_at||f.created_at||"" };
 }
 const fuelUZS=f=>f.cur==="USD"?f.amount*(Number(S.settings.rate)||1):f.amount;
 function fuelSorted(){ return (S.fuel||[]).slice().sort((a,b)=>a.date===b.date?((a.odometer||0)-(b.odometer||0)||String(a.created_at).localeCompare(String(b.created_at))):(a.date<b.date?-1:1)); }
@@ -2999,9 +3081,9 @@ function openFuel(id,pre){
   if(id){
     const f=S.fuel.find(x=>x.id===id); if(!f) return;
     fdraft={ id:f.id, date:f.date, amount:String(f.amount), liters:f.liters!=null?String(f.liters):"", odometer:f.odometer!=null?String(f.odometer):"",
-             payer:f.payer, wallet:f.wallet||"cash_uzs", note:f.note||"", entry_id:f.entry_id, updated_at:f.updated_at, source:f.source };
+             payer:f.payer, who:f.who||"", wallet:f.wallet||"cash_uzs", note:f.note||"", entry_id:f.entry_id, updated_at:f.updated_at, source:f.source };
   }else{
-    fdraft=Object.assign({ id:null, date:todayISO(), amount:"", liters:"", odometer:"", payer:"me", wallet:"cash_uzs", note:"" },pre||{});
+    fdraft=Object.assign({ id:null, date:todayISO(), amount:"", liters:"", odometer:"", payer:"me", who:"", wallet:"cash_uzs", note:"" },pre||{});
   }
   drawFuel();
 }
@@ -3010,6 +3092,7 @@ function readFuel(){
   fdraft.amount=m.querySelector("#uAmt").value; fdraft.liters=m.querySelector("#uL").value;
   fdraft.odometer=m.querySelector("#uOdo").value; fdraft.note=m.querySelector("#uNote").value;
   fdraft.date=m.querySelector("#uDate").value||todayISO();
+  const wh=m.querySelector("#uWho"); if(wh) fdraft.who=wh.value;
 }
 function fuelLive(){
   const m=$("#modal"); if(!m.querySelector("#uAmt")) return;
@@ -3032,12 +3115,15 @@ function drawFuel(){
     '<div class="hint" id="uPrice" style="margin:-6px 0 12px"></div>'+
     '<div class="field"><label for="uOdo">Пробег по одометру, км</label><input id="uOdo" inputmode="numeric" placeholder="84 350" value="'+escapeHtml(fdraft.odometer)+'"><div class="hint" id="uOdoHint"></div></div>'+
     '<div class="field"><label>Кто платил</label><div id="uPay"></div><div class="hint" id="uPayHint"></div></div>'+
-    (me?'<div class="field"><label>Из какого кошелька</label><div class="picker two-col" id="uWal"></div></div>':'')+
-    '<div class="field"><label for="uNote">Заметка</label><input id="uNote" placeholder="'+(fdraft.payer==="other"?"кто платил, куда ездили":"АЗС, полный бак")+'" value="'+escapeHtml(fdraft.note)+'"></div>'+
+    (fdraft.payer==="other"?'<div class="field"><label for="uWho">Кто именно заплатил</label><input id="uWho" placeholder="Алишер" value="'+escapeHtml(fdraft.who||"")+'"></div>':'')+
+    (me?'<div class="field'+(!fdraft.wallet?" need":"")+'"><label>Из какого кошелька</label><div class="picker two-col" id="uWal"></div>'+
+      (!fdraft.wallet?'<div class="need-hint">Кошелёк: не сказали, наличка или карта</div>':'')+'</div>':'')+
+    '<div class="field"><label for="uNote">Заметка</label><input id="uNote" placeholder="'+(fdraft.payer==="other"?"куда ездили":"АЗС, полный бак")+'" value="'+escapeHtml(fdraft.note)+'"></div>'+
     '<div class="field"><label for="uDate">Дата</label><input id="uDate" type="date" value="'+fdraft.date+'"></div>';
   const pay=pickBtns(PAYERS,fdraft.payer,k=>{ readFuel(); fdraft.payer=k; drawFuel(); });
   m.querySelector("#uPay").appendChild(pay);
   m.querySelector("#uPayHint").textContent=me?"Запишется расходом «Машина» и уменьшит выбранный кошелёк."
+    :fdraft.payer==="other"?"В ленте появится расход «Машина» за чужой счёт и приход «Выделено мне». Кошельки и прибыль не меняются."
     :"Ваши кошельки, доход и расходы не меняются. Заправка учитывается только в топливе и пробеге.";
   if(me){
     const wp=m.querySelector("#uWal");
@@ -3062,6 +3148,7 @@ function commitFuel(){
   if(liters!==null && !(liters>0&&liters<500)){ toast("Литры: число больше нуля"); return; }
   const odo=fdraft.odometer.trim()?Math.round(cNum(String(fdraft.odometer).replace(/\s/g,""))):null;
   if(odo!==null && !(odo>0)){ toast("Пробег: целое число километров"); return; }
+  if(fdraft.payer==="me"&&!fdraft.wallet){ toast("Выберите, из какого кошелька платили"); return; }
   const now=nowISO(), me=fdraft.payer==="me", w=walletById(fdraft.wallet), cur=me?w.cur:"UZS", note=fdraft.note.trim();
   const old=fdraft.id?S.fuel.find(x=>x.id===fdraft.id):null;
   let entryId=old?old.entry_id:null;
@@ -3078,15 +3165,17 @@ function commitFuel(){
   }else if(entryId){
     S.entries=S.entries.filter(x=>x.id!==entryId); enqueue({kind:"delete",id:entryId}); entryId=null;
   }
-  const data={date:fdraft.date,amount:p.amount,cur,payer:fdraft.payer,wallet:me?w.id:null,liters,odometer:odo,note,entry_id:entryId};
+  const who=fdraft.payer==="other"?String(fdraft.who||"").trim().slice(0,40):"";
+  const data={date:fdraft.date,amount:p.amount,cur,payer:fdraft.payer,who,wallet:me?w.id:null,liters,odometer:odo,note,entry_id:entryId};
   if(old){ Object.assign(old,data,{updated_at:now}); enqueue({kind:"fuel_update",id:old.id,row:Object.assign({},data,{updated_at:now})}); }
   else{
     const row=Object.assign({id:uuid(),source:"user",created_at:now,updated_at:now},data);
     S.fuel.push(row); enqueue({kind:"fuel_insert",id:row.id,row:Object.assign({id:row.id,source:"user"},data)});
   }
   ui.month=fdraft.date.slice(0,7);
+  const payer=fdraft.payer;
   cacheSave(); closeModalRaw(); render(); flushThen();
-  toast(me?"Заправка записана, расход «Машина» добавлен":"Заправка записана, ваши деньги не тронуты");
+  toast(me?"Заправка записана, расход «Машина» добавлен":payer==="other"?"Заправка за чужой счёт: видна в ленте, кошельки не тронуты":"Заправка записана, ваши деньги не тронуты");
 }
 function deleteFuel(){
   const f=S.fuel.find(x=>x.id===fdraft.id); if(!f) return;
@@ -3346,33 +3435,149 @@ function sugWire(m){
   note.addEventListener("input",upd); upd();
 }
 
-/* ---------- голосовой ввод: «85 тысяч продукты», «20 долларов бензин» ---------- */
-function parseVoice(text){
-  // в регулярках JS \w и \b не понимают кириллицу, поэтому границы слов задаём пробелами
-  let t=" "+String(text||"").toLowerCase().replace(/ё/g,"е").replace(/,/g,".")+" ", amount=null;
-  const usd=/доллар|\$|бакс/.test(t);
-  const m=t.match(/(\d+(?:[.\s]\d+)*)\s*(миллион[а-я]*|млн|тысяч[а-я]*|тыс\.?|к(?=\s))?/);
-  if(m){ let n=parseFloat(m[1].replace(/\s/g,"")); const mul=m[2]||""; if(/^милл|^млн/.test(mul)) n*=1e6; else if(/^тыс|^к/.test(mul)) n*=1e3; amount=n; t=t.replace(m[0]," "); }
-  const note=(" "+t+" ").replace(/доллар[а-я]*|бакс[а-я]*|сум[а-я]*|\$/g," ")
-    .replace(/\s(на|за|в|потратил[а-я]*|заплатил[а-я]*|купил[а-я]*)(?=\s)/g," ").replace(/\s+/g," ").trim();
-  return {amount,usd,note,col:suggestCol(note)};
+/* ---------- ИИ-ввод: фраза голосом или текстом → заполненная форма ----------
+   «150 тысяч телефон наличкой», «вчера папа выделил 2 миллиона на ремонт», «заправился на 300 тысяч 30 литров, платил Алишер».
+   Сервер (ezh-mcp/parse) расшифровывает голос и раскладывает фразу по полям. Сам ничего не записывает:
+   поля заполняются в форме, непонятое подсвечивается, «Записать» нажимаете вы.
+   Без интернета работает упрощённый разбор правилами прямо в телефоне (localParse). */
+const AI_NEED_LABEL={col:"Куда: не понял статью, выберите",amount:"Сумма: не прозвучала",wallet:"Кошелёк: не сказали, наличка или карта"};
+function aiDate(t){
+  const d=new Date(todayISO()+"T12:00:00");
+  if(/позавчера/.test(t)) d.setDate(d.getDate()-2); else if(/вчера/.test(t)) d.setDate(d.getDate()-1); else return null;
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 }
-function voiceWire(m){
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR||!draft||draft.id) return;
-  const amt=m.querySelector("#fAmt"); if(!amt) return;
-  const bt=document.createElement("button"); bt.type="button"; bt.className="glink"; bt.style.marginTop="4px"; bt.textContent="🎤 Сказать голосом";
-  bt.onclick=()=>{
-    const rec=new SR(); rec.lang="ru-RU"; rec.interimResults=false; rec.maxAlternatives=1;
-    bt.textContent="Слушаю…";
-    rec.onresult=ev=>{ const txt=ev.results[0][0].transcript, p=parseVoice(txt); readDraft();
-      if(p.amount) draft.amount=String(p.amount); if(p.note) draft.note=p.note; if(p.col) draft.col=p.col;
-      if(p.usd){ const w=WALLETS.find(x=>x.cur==="USD"&&x.id.startsWith(draft.wallet.slice(0,4)))||WALLETS.find(x=>x.cur==="USD"); draft.wallet=w.id; }
-      drawModal(); toast("Услышал: «"+txt+"»"); };
-    rec.onerror=()=>{ bt.textContent="🎤 Сказать голосом"; toast("Не получилось распознать: проверь доступ к микрофону"); };
-    rec.onend=()=>{ if(bt.isConnected) bt.textContent="🎤 Сказать голосом"; };
-    try{ rec.start(); }catch(e){ toast("Голосовой ввод недоступен"); }
+function localParse(text){
+  const raw=String(text||"").trim();
+  // в регулярках JS \w и \b не понимают кириллицу, поэтому границы слов задаём пробелами
+  let t=" "+raw.toLowerCase().replace(/ё/g,"е")+" ";
+  const f={col:null,amount:null,cur:null,wallet:null,note:"",date:aiDate(t),liters:null,payer:null,who:""};
+  // литры отдельно, чтобы «30 литров» не стало суммой
+  const lm=t.match(/(\d+(?:[.,]\d+)?)\s*(?:литр[а-я]*|л)(?=[\s.,])/); if(lm){ f.liters=parseFloat(lm[1].replace(",",".")); t=t.replace(lm[0]," "); }
+  const am=t.match(/(\d[\d\s]*(?:[.,]\d+)?)\s*(миллион[а-я]*|млн|тысяч[а-я]*|тыс\.?|к(?=\s)|k(?=\s))?/);
+  if(am){ let n=parseFloat(am[1].replace(/\s/g,"").replace(",",".")); const mul=am[2]||"";
+    if(/^милл|^млн/.test(mul)) n*=1e6; else if(/^тыс|^к|^k/.test(mul)) n*=1e3;
+    if(n>0) f.amount=Math.round(n*100)/100; t=t.replace(am[0]," "); }
+  if(/доллар|\$|бакс|usd/.test(t)) f.cur="USD"; else if(/ сум|сумов|сума /.test(t)||f.amount>=1000) f.cur="UZS";
+  const cash=/налич|налом|нал |кэш|cash/.test(t), card=/карт|перевод|humo|хумо|uzcard|узкард|click|клик|payme|пейми/.test(t);
+  if((cash||card)&&f.cur) f.wallet=(cash?"cash_":"card_")+(f.cur==="USD"?"usd":"uzs");
+  const nm=raw.match(/(?:заплатил[аи]?|оплатил[аи]?|платил[аи]?|за сч[её]т)\s+([А-ЯЁA-Z][а-яёa-z]+)/);
+  let kind="expense";
+  if(/бензин|заправ|топлив|аи-?9\d|метан|пропан/.test(t)){
+    kind="fuel"; f.col="auto";
+    f.payer=/касс/.test(t)?"kassa":(nm&&!/^(я|сам)$/i.test(nm[1]))?"other":"me"; if(f.payer==="other") f.who=nm[1];
+  }
+  else if(/подар/.test(t)){ kind="income"; f.col="gift"; }
+  else if(/выделил|выделили|выделено|дал[аи]? на |дали мне|скинул[аи]? на|на расходы/.test(t)){ kind="income"; f.col="alloc"; }
+  else if(/заработ|оплата за|заказ|выручк|получил[а-я]* за|зарплат|аванс|доход/.test(t)){ kind="income"; f.col="in"; }
+  let note=t.replace(/доллар[а-я]*|бакс[а-я]*|сум[а-я]*|\$|usd/g," ")
+    .replace(/наличк[а-я]*|налом|налич[а-я]*|кэш|с карт[а-я]*|на карт[а-я]*|карт[а-я]*|переводом|humo|хумо|uzcard|узкард|click|клик|payme|пейми/g," ")
+    .replace(/позавчера|вчера|сегодня/g," ")
+    // у выделенных денег «на что» оставляем: «папа на ремонт»
+    .replace(f.col==="alloc"?/\s(за|в|с|и|я|сам|мне|выделил[а-я]*|дал[аи]?|скинул[а-я]*)(?=\s)/g:/\s(на|за|в|с|и|я|сам|мне|потратил[а-я]*|заплатил[а-я]*|оплатил[а-я]*|платил[а-я]*|купил[а-я]*|получил[а-я]*|подарил[а-я]*|выделил[а-я]*|заправил[а-я]*)(?=\s)/g," ")
+    .replace(/\s+/g," ").trim();
+  if(nm&&kind==="fuel") note=note.replace(new RegExp("\\s?"+nm[1].toLowerCase()+"[а-я]*"),"").trim();
+  f.note=note.slice(0,80);
+  if(!f.col&&note) f.col=suggestCol(note);
+  const missing=[]; if(!f.col) missing.push("col"); if(!(f.amount>0)) missing.push("amount");
+  if(!f.wallet&&!(kind==="fuel"&&f.payer!=="me")) missing.push("wallet");
+  return {ok:true,local:true,transcript:raw,kind,fields:f,missing,question:""};
+}
+let aiRec=null, aiBusy=false, aiNoStt=false;
+function aiStop(){ if(aiRec){ try{ aiRec.cancel=true; aiRec.r.state!=="inactive"&&aiRec.r.stop(); }catch(e){} } }
+function aiClear(k){ if(draft&&draft.need) draft.need=draft.need.filter(x=>x!==k); }
+function blobB64(blob){ return new Promise((ok,no)=>{ const r=new FileReader(); r.onload=()=>ok(String(r.result).split(",")[1]||""); r.onerror=no; r.readAsDataURL(blob); }); }
+async function aiParse(payload){
+  const d0=draft; if(!d0||aiBusy) return;
+  const hint=$("#aiHint"), go=$("#aiGo");
+  const busy=on=>{ aiBusy=on; if(go){ go.disabled=on; go.textContent=on?"Разбираю…":"Разобрать"; } };
+  let r=null;
+  if(payload.text && (!navigator.onLine||!session)) r=localParse(payload.text);
+  else{
+    busy(true); if(hint) hint.textContent=payload.audio?"Расшифровываю запись…":"ИИ разбирает фразу…";
+    try{ r=await api("/functions/v1/ezh-mcp/parse",{method:"POST",body:Object.assign({today:todayISO()},payload)}); }
+    catch(e){ r={ok:false,error:"net",message:e.message}; }
+    busy(false);
+    if(r&&!r.ok&&payload.text&&r.error!=="limit"){ const l=localParse(payload.text); l.fallback=r.message||"ИИ недоступен"; r=l; }
+  }
+  if(draft!==d0) return;               // форму закрыли, пока ждали
+  if(!r||!r.ok){
+    if(r&&r.error==="stt_unavailable"){ aiNoStt=true; }
+    if(hint) hint.textContent=(r&&r.message)||"Не получилось разобрать. Попробуйте ещё раз или заполните вручную."; return;
+  }
+  aiApply(r);
+}
+function aiApply(r){
+  const f=r.fields||{}, heard=r.transcript||"";
+  if(r.kind==="fuel"){
+    readDraft(); const pre={date:f.date||draft.date, amount:f.amount>0?String(f.amount):"", liters:f.liters>0?String(f.liters):"",
+      payer:["me","other","kassa"].includes(f.payer)?f.payer:"me", who:f.who||"", wallet:f.wallet||null, note:f.note&&!/^(бензин|заправ|топлив)/.test(f.note)?f.note:""};
+    closeModalRaw(); openFuel(null,pre);
+    toast("Это заправка: проверьте и нажмите «Записать заправку»"); return;
+  }
+  readDraft();
+  if(f.col&&(COLS.some(c=>c.id===f.col)||isInc(f.col))) draft.col=f.col;
+  if(f.amount>0) draft.amount=String(f.amount);
+  if(f.wallet&&WALLETS.some(w=>w.id===f.wallet)) draft.wallet=f.wallet;
+  else if((r.missing||[]).includes("wallet")) draft.wallet=null;
+  if(f.note) draft.note=f.note;
+  if(f.date&&/^\d{4}-\d{2}-\d{2}$/.test(f.date)){ if(f.date!==draft.date) draft.rateTouched=false; draft.date=f.date; }
+  draft.need=(r.missing||[]).filter(k=>AI_NEED_LABEL[k]);
+  draft.ai={heard, q:r.question||"", local:!!r.local, fb:r.fallback||"", demo:!!r.demo};
+  drawModal();
+}
+function aiWire(m){
+  const bar=m.querySelector("#aiBar"); if(!bar||!draft||draft.id) return;
+  const a=draft.ai;
+  bar.innerHTML='<div class="aibar"><input id="aiText" placeholder="Скажите или напишите фразу" autocomplete="off">'+
+    '<button type="button" class="aimic" id="aiMic" aria-label="Сказать голосом">'+ICO_MIC+'</button>'+
+    '<button type="button" class="aigo" id="aiGo">Разобрать</button></div>'+
+    '<div class="hint" id="aiHint">'+(a
+      ? (a.heard?'Понял так: «'+escapeHtml(a.heard)+'». ':"")+(a.fb?"ИИ недоступен ("+escapeHtml(a.fb)+"), разобрал простыми правилами. ":(a.local?"Без интернета: разобрал простыми правилами. ":""))+(a.demo?"Песочница: ИИ здесь изображают простые правила, в рабочей версии фразу разбирает настоящий ИИ. ":"")+
+        (draft.need&&draft.need.length?"Красным — что нужно уточнить.":"Проверьте поля и нажмите «Записать».")+(a.q?" "+escapeHtml(a.q):"")
+      : "Например: «150 тысяч телефон наличкой». ИИ заполнит поля, вы проверите и нажмёте «Записать».")+'</div>';
+  const inp=bar.querySelector("#aiText"), go=bar.querySelector("#aiGo"), mic=bar.querySelector("#aiMic");
+  const run=()=>{ const v=inp.value.trim(); if(!v){ inp.focus(); return; } aiParse({text:v}); };
+  go.onclick=run; inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); run(); } });
+  mic.onclick=()=>aiMic(mic);
+  (draft.need||[]).forEach(k=>{
+    const id={col:"#fColF",amount:"#fAmtF",wallet:"#fWalF"}[k], el=id&&m.querySelector(id); if(!el) return;
+    el.classList.add("need"); el.insertAdjacentHTML("beforeend",'<div class="need-hint">'+AI_NEED_LABEL[k]+'</div>');
+  });
+  const amt=m.querySelector("#fAmt"); if(amt) amt.addEventListener("input",()=>{ if(draft&&draft.need&&draft.need.includes("amount")){ aiClear("amount");
+    const fe=m.querySelector("#fAmtF"); fe.classList.remove("need"); const h=fe.querySelector(".need-hint"); if(h) h.remove(); } });
+}
+const ICO_MIC='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>';
+/* распознавание средствами браузера: запасной путь, если на сервере нет расшифровки */
+function aiBrowserSR(mic){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){ toast("Голос здесь недоступен: напишите фразу текстом"); return; }
+  const rec=new SR(); rec.lang="ru-RU"; rec.interimResults=false; rec.maxAlternatives=1;
+  mic.classList.add("rec"); const h=$("#aiHint"); if(h) h.textContent="Слушаю (распознавание браузера)…";
+  rec.onresult=ev=>{ const txt=ev.results[0][0].transcript; const i=$("#aiText"); if(i) i.value=txt; aiParse({text:txt}); };
+  rec.onerror=()=>toast("Не получилось распознать: проверьте доступ к микрофону");
+  rec.onend=()=>mic.classList.remove("rec");
+  try{ rec.start(); }catch(e){ mic.classList.remove("rec"); toast("Голосовой ввод недоступен"); }
+}
+async function aiMic(mic){
+  if(aiRec){ aiRec.r.state!=="inactive"&&aiRec.r.stop(); return; }
+  if(aiBusy) return;
+  if(aiNoStt||!navigator.mediaDevices||!window.MediaRecorder||!navigator.onLine||!session){ aiBrowserSR(mic); return; }
+  let stream; try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
+  catch(e){ toast("Нет доступа к микрофону: разрешите его в настройках браузера"); return; }
+  const mime=["audio/webm;codecs=opus","audio/mp4","audio/webm","audio/ogg"].find(x=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(x))||"";
+  let r; try{ r=new MediaRecorder(stream,mime?{mimeType:mime}:undefined); }catch(e){ stream.getTracks().forEach(x=>x.stop()); aiBrowserSR(mic); return; }
+  const chunks=[], d0=draft, t0=Date.now(), st={r,cancel:false};
+  r.ondataavailable=ev=>{ if(ev.data&&ev.data.size) chunks.push(ev.data); };
+  r.onstop=async()=>{
+    stream.getTracks().forEach(x=>x.stop()); clearTimeout(st.tm); aiRec=null; mic.classList.remove("rec");
+    if(st.cancel||draft!==d0) return;
+    const blob=new Blob(chunks,{type:r.mimeType||mime||"audio/webm"});
+    if(Date.now()-t0<700||blob.size<800){ const h=$("#aiHint"); if(h) h.textContent="Слишком коротко: нажмите микрофон, скажите фразу и нажмите ещё раз."; return; }
+    aiParse({audio:await blobB64(blob), mime:blob.type, seconds:Math.round((Date.now()-t0)/1000)});
   };
-  amt.parentElement.appendChild(bt);
+  r.start(); aiRec=st; mic.classList.add("rec");
+  const h=$("#aiHint"); if(h) h.textContent="Говорите… Нажмите микрофон ещё раз, чтобы закончить (до 30 секунд).";
+  st.tm=setTimeout(()=>{ if(r.state!=="inactive") r.stop(); },30000);
 }
 
 /* ---------- резервная копия: сохранить и восстановить ---------- */
@@ -3492,7 +3697,7 @@ xlXf("td",{border:1}); xlXf("tdate",{num:166,border:1,align:"left"});
 xlXf("tint",{num:164,border:1}); xlXf("tdec",{num:165,border:1}); xlXf("tsint",{num:167,border:1}); xlXf("tsdec",{num:168,border:1}); xlXf("tpct",{num:169,border:1});
 xlXf("totl",{font:1,fill:3,border:2}); xlXf("totint",{num:164,font:1,fill:3,border:2}); xlXf("totdec",{num:165,font:1,fill:3,border:2});
 xlXf("totsint",{num:167,font:1,fill:3,border:2}); xlXf("totsdec",{num:168,font:1,fill:3,border:2});
-[["in",5],["real",6],["byt",7],["lich",8],["auto",9],["conv",10],["self",11]].forEach(([k,f])=>xlXf("tc_"+k,{font:f,border:1}));
+[["in",5],["gift",5],["alloc",5],["real",6],["byt",7],["lich",8],["auto",9],["conv",10],["self",11]].forEach(([k,f])=>xlXf("tc_"+k,{font:f,border:1}));
 function xlStyles(){
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
     '<numFmts count="'+Object.keys(XL_NUMFMTS).length+'">'+Object.entries(XL_NUMFMTS).map(([id,c])=>'<numFmt numFmtId="'+id+'" formatCode="'+xmlEsc(c)+'"/>').join("")+'</numFmts>'+
@@ -3655,12 +3860,12 @@ function xlsxStatement(){
   const base=S.settings.base, baseWord=base==="USD"?"долларах":"сумах", stamp=todayISO().split("-").reverse().join(".");
   const fmtB=(signed,tot)=>(tot?"tot":"t")+(signed?"s":"")+(base==="USD"?"dec":"int");
   const fmtC=(cur,signed,tot)=>(tot?"tot":"t")+(signed?"s":"")+(cur==="USD"?"dec":"int");
-  const CAT={in:"tc_in",real:"tc_real",byt:"tc_byt",lich:"tc_lich",auto:"tc_auto",cout:"tc_conv",cin:"tc_conv",self:"tc_self"};
+  const CAT={in:"tc_in",gift:"tc_gift",alloc:"tc_alloc",real:"tc_real",byt:"tc_byt",lich:"tc_lich",auto:"tc_auto",cout:"tc_conv",cin:"tc_conv",self:"tc_self"};
   // остаток каждого кошелька после каждой записи (в валюте кошелька), как в таблице приложения
   const wrun={}, bal0={}; WALLETS.forEach(w=>bal0[w.id]=Number(S.settings.starts[w.id]||0));
   { const b=Object.assign({},bal0); sortedEntries().forEach(e=>{ b[e.wallet]=(b[e.wallet]||0)+colById(e.col).sign*Number(e.amount); wrun[e.id]=b[e.wallet]; }); }
   const balOn=fn=>{ const b=Object.assign({},bal0); sortedEntries().forEach(e=>{ if(fn(e.date)) b[e.wallet]=(b[e.wallet]||0)+colById(e.col).sign*Number(e.amount); }); return b; };
-  const sum=list=>{ const t={}; [...COLS.map(c=>c.id),"self","cout","cin"].forEach(k=>t[k]={UZS:0,USD:0,base:0});
+  const sum=list=>{ const t={}; [...COLS.map(c=>c.id),"gift","alloc","self","cout","cin"].forEach(k=>t[k]={UZS:0,USD:0,base:0});
     list.forEach(e=>{ if(!t[e.col]) return; const cur=walletById(e.wallet).cur; t[e.col][cur]+=Number(e.amount); t[e.col].base+=eBase(e); }); return t; };
   const EXP=["real","byt","lich","auto"];
 
@@ -3681,7 +3886,7 @@ function xlsxStatement(){
     rows.push({ht:22,cells:[{v:"Итого (по видимым строкам)",s:"totl"},{v:"",s:"totl"},{v:"",s:"totl"},{v:"",s:"totl"},
       st("E",tu,"totsint"),st("F",td,"totsdec"),st("G",tb,fmtB(true,true)),{v:"",s:"totl"},{v:"",s:"totl"},{v:"",s:"totl"}]});
     rows.push([],[{v:"Фильтр: нажмите стрелку в заголовке столбца, например «Статья» → только «Быт». Итог пересчитается сам.",s:"hint"}],
-      [{v:"Знак суммы: «+» приход и полученное при обмене, «−» расход, выплата себе и отданное при обмене.",s:"hint"}]);
+      [{v:"Знак суммы: «+» приход (доход, подарок, выделено мне) и полученное при обмене, «−» расход, выплата себе и отданное при обмене.",s:"hint"}]);
     return {name,rows,widths:[12,19,34,14,15,13,17,13,13,18],freeze:4,autoFilter:"A4:J"+last,tab,landscape:true};
   };
 
@@ -3692,11 +3897,13 @@ function xlsxStatement(){
   secRow("Итоги по статьям",5);
   R.push({ht:30,cells:["Статья","Сум","Доллары","В "+baseWord,"Доля в расходах"].map(h=>({v:h,s:"hdr"}))});
   const catRow=(name,k,pct)=>R.push([{v:name,s:CAT[k]},{v:t[k].UZS,s:"tint"},{v:t[k].USD,s:"tdec"},{v:t[k].base,s:fmtB(false)},pct&&expB>0?{v:t[k].base/expB,s:"tpct"}:{v:"",s:"td"}]);
-  catRow("Приход","in");
+  catRow("Доход от дел","in");
   const pieFrom=R.length+1; EXP.forEach(k=>catRow(colById(k).name,k,true)); const pieTo=R.length;
   const eu=EXP.reduce((s,k)=>s+t[k].UZS,0), ed=EXP.reduce((s,k)=>s+t[k].USD,0);
   R.push([{v:"Расходы всего",s:"totl"},{v:eu,s:"totint"},{v:ed,s:"totdec"},{v:expB,s:fmtB(false,true)},{v:"",s:"totl"}]);
-  R.push([{v:"Прибыль (приход − расходы)",s:"totl"},{v:t.in.UZS-eu,s:"totsint"},{v:t.in.USD-ed,s:"totsdec"},{v:t.in.base-expB,s:fmtB(true,true)},{v:"",s:"totl"}]);
+  R.push([{v:"Прибыль (доход от дел − расходы)",s:"totl"},{v:t.in.UZS-eu,s:"totsint"},{v:t.in.USD-ed,s:"totsdec"},{v:t.in.base-expB,s:fmtB(true,true)},{v:"",s:"totl"}]);
+  catRow("Подарки (не в прибыли)","gift");
+  catRow("Выделено мне (не в прибыли)","alloc");
   catRow("Плачу себе","self");
   R.push([{v:"Обмен: отдано",s:"tc_conv"},{v:t.cout.UZS,s:"tint"},{v:t.cout.USD,s:"tdec"},{v:"",s:"td"},{v:"",s:"td"}]);
   R.push([{v:"Обмен: получено",s:"tc_conv"},{v:t.cin.UZS,s:"tint"},{v:t.cin.USD,s:"tdec"},{v:"",s:"td"},{v:"",s:"td"}]);
@@ -3714,13 +3921,13 @@ function xlsxStatement(){
   order.sort();
   const lbl=k=>byDay?k.slice(8,10)+"."+k.slice(5,7):MONTHS[+k.slice(5,7)-1]+" "+k.slice(0,4);
   secRow(byDay?"По дням":"По месяцам",5);
-  R.push({ht:30,cells:[byDay?"День":"Месяц","Приход","Расходы","Прибыль","Плачу себе"].map(h=>({v:h,s:"hdr"}))});
+  R.push({ht:30,cells:[byDay?"День":"Месяц","Доход от дел","Расходы","Прибыль","Плачу себе"].map(h=>({v:h,s:"hdr"}))});
   const barFrom=R.length+1;
   order.forEach(k=>{ const b=bk[k]; R.push([{v:lbl(k),s:"td"},{v:b.inc,s:fmtB(false)},{v:b.exp,s:fmtB(false)},{v:b.inc-b.exp,s:fmtB(true)},{v:b.self,s:fmtB(false)}]); });
   const barTo=R.length, barHdr=barFrom-1;
   const tb=order.reduce((a,k)=>({inc:a.inc+bk[k].inc,exp:a.exp+bk[k].exp,self:a.self+bk[k].self}),{inc:0,exp:0,self:0});
   R.push([{v:"Итого",s:"totl"},{v:tb.inc,s:fmtB(false,true)},{v:tb.exp,s:fmtB(false,true)},{v:tb.inc-tb.exp,s:fmtB(true,true)},{v:tb.self,s:fmtB(false,true)}]);
-  R.push([],[{v:"Прибыль = приход минус расходы (реализация, быт, личное, машина). «Плачу себе» и обмен валют в приход и расход не входят.",s:"hint"}]);
+  R.push([],[{v:"Прибыль = доход от дел минус расходы (реализация, быт, личное, машина). Подарки, «Выделено мне», «Плачу себе» и обмен валют в прибыль не входят.",s:"hint"}]);
 
   const charts=[];
   if(expB>0){
@@ -3732,7 +3939,7 @@ function xlsxStatement(){
   if(order.length){
     const ch={type:"bar",title:byDay?"Приход и расходы по дням, "+baseWord:"Приход и расходы по месяцам, "+baseWord,at:[6,expB>0?21:3,byDay?Math.max(16,6+Math.ceil(order.length*0.7)):16,(expB>0?21:3)+19],
       numFmt:base==="USD"?"#,##0":"#,##0",cats:order.map(lbl),
-      series:[{name:"Приход",color:"16825D",vals:order.map(k=>bk[k].inc)},{name:"Расходы",color:"D64545",vals:order.map(k=>bk[k].exp)}]};
+      series:[{name:"Доход от дел",color:"16825D",vals:order.map(k=>bk[k].inc)},{name:"Расходы",color:"D64545",vals:order.map(k=>bk[k].exp)}]};
     ch.fix=n=>{ ch.catRef=xlRef(n,"A",barFrom,barTo); ch.series[0].nameRef=xlRef(n,"B",barHdr); ch.series[0].valRef=xlRef(n,"B",barFrom,barTo);
       ch.series[1].nameRef=xlRef(n,"C",barHdr); ch.series[1].valRef=xlRef(n,"C",barFrom,barTo); };
     charts.push(ch);

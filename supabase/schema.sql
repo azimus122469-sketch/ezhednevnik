@@ -10,7 +10,7 @@ create table if not exists public.entries (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null default auth.uid() references auth.users(id),
   date       date not null,
-  col        text not null check (col in ('in','real','byt','lich','auto','cout','cin','self')),
+  col        text not null check (col in ('in','gift','alloc','real','byt','lich','auto','cout','cin','self')),
   amount     numeric not null check (amount >= 0),
   cur        text not null default 'UZS' check (cur in ('UZS','USD')),
   note       text default '',
@@ -351,3 +351,10 @@ create policy "own recurring" on public.recurring for all to authenticated using
 
 /* ---------- имя владельца для ИИ-помощника ---------- */
 alter table public.settings add column if not exists owner_name text not null default '';
+
+-- Виды прихода: gift = подарок, alloc = «выделено мне» (в прибыль не входят). Для баз, созданных раньше.
+alter table public.entries drop constraint if exists entries_col_check;
+alter table public.entries add constraint entries_col_check
+  check (col in ('in','gift','alloc','real','byt','lich','auto','cout','cin','self'));
+-- Кто именно заплатил за заправку (payer = other)
+alter table public.fuel add column if not exists who text not null default '';
