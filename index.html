@@ -748,7 +748,7 @@ function cacheSave(){ LS.set(K_CACHE, JSON.stringify({entries:S.entries, goals:S
 function cacheLoad(){
   try{ const d=JSON.parse(LS.get(K_CACHE)||"null");
     if(d&&Array.isArray(d.entries)){ S.entries=d.entries; S.goals=d.goals||[]; S.steps=d.steps||[]; S.debts=d.debts||[]; S.fuel=(d.fuel||[]).map(normFuel); S.recurring=(d.recurring||[]).map(normRecur);
-      S.bank=(d.bank||[]).map(normBank); S.fam=d.fam||null;
+      S.bank=(d.bank||[]).map(normBank); S.fam=famNorm(d.fam);
       if(d.settings) S.settings=Object.assign(S.settings,d.settings); return true; }
   }catch(e){}
   return false;
@@ -4252,6 +4252,13 @@ const FAM_COLDEF={real:"Бизнес (реализация)",byt:"Быт",lich:"
 let famUi={aiMap:{},aiText:"",aiBusy:false,aiYm:"",inv:null};
 const myUid=()=> (session&&session.user_id)||"";
 const famOk=()=> !!(S.fam&&S.fam.family);
+/* сохранённая «семья» прошлых версий (общая касса) не подходит: такую выбрасываем, свежая придёт с сервера */
+function famNorm(f){
+  if(!f||typeof f!=="object") return null;
+  if(f.pending&&!f.family) return {pending:f.pending};
+  const ok=f.family&&Array.isArray(f.members)&&Array.isArray(f.entries)&&f.members.every(m=>m&&(m.role==="owner"||m.role==="member"));
+  return ok ? Object.assign({invites:[],spent:null},f) : null;
+}
 function famMe(){ return famOk() ? S.fam.members.find(m=>m.user_id===myUid())||null : null; }
 function famRole(){ const m=famMe(); return m?m.role:null; }
 const isMember=()=> famRole()==="member";
@@ -4335,13 +4342,13 @@ function famTabsApply(){
 /* ---- новые записи участников (для значка) ---- */
 const K_FAMSEEN="ezh:famseen";
 function famNewCount(){ if(!isFamOwner()) return 0; const seen=LS.get(K_FAMSEEN)||"";
-  return S.fam.entries.filter(e=>!isConv(e)&&String(e.created_at)>seen).length; }
-function famMarkSeen(){ if(!isFamOwner()) return; const last=S.fam.entries.reduce((a,e)=>String(e.created_at)>a?String(e.created_at):a,"");
+  return (S.fam.entries||[]).filter(e=>!isConv(e)&&String(e.created_at)>seen).length; }
+function famMarkSeen(){ if(!isFamOwner()) return; const last=(S.fam.entries||[]).reduce((a,e)=>String(e.created_at)>a?String(e.created_at):a,"");
   if(last&&last>(LS.get(K_FAMSEEN)||"")) LS.set(K_FAMSEEN,last); }
 /* ---- лента главного: записи участников ---- */
 function famFeedItems(ym){
   if(!isFamOwner()) return [];
-  return S.fam.entries.filter(e=>e.date.slice(0,7)===ym && !isConv(e) && e.col!=="self").map(e=>({famx:true,id:"fx_"+e.id,date:e.date,created_at:e.created_at,e}));
+  return (S.fam.entries||[]).filter(e=>e.date.slice(0,7)===ym && !isConv(e) && e.col!=="self").map(e=>({famx:true,id:"fx_"+e.id,date:e.date,created_at:e.created_at,e}));
 }
 function famVerb(m,inc){ const n=(m&&m.name)||"Участник"; const fem=/а$|я$/.test(n.trim())&&!/^(Илья|Никита|Саша|Миша|Коля)$/.test(n.trim());
   return n+" "+(inc?(fem?"добавила приход":"добавил приход"):(fem?"добавила расход":"добавил расход")); }
