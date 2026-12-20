@@ -616,7 +616,7 @@ grant execute on function public.my_family(), public.my_family_role(), public.is
   public.family_transfer(uuid,numeric,text,date,text), public.family_transfer_delete(uuid), public.family_owner_rate(),
   public.family_spent(text) to authenticated;
 
--- ---------- Общая касса семьи (песочница; в рабочую базу ещё не выложено) ----------
+-- ---------- Общая касса семьи (в рабочей базе с 20.12.2026, миграция family_kassa) ----------
 -- Одна общая касса на семью: кто сколько положил, кто сколько взял и на что, пересчёт.
 -- Видят все члены семьи. Записывают все члены семьи (через функции ниже); пересчёт — только главный.
 -- Удалить запись может тот, кто её внёс, или главный. С личными тетрадями касса не связана.
