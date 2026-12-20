@@ -615,3 +615,65 @@ grant execute on function public.my_family(), public.my_family_role(), public.is
   public.family_leave(), public.family_remove(uuid), public.family_set(text,jsonb), public.family_set_member(uuid,text,numeric),
   public.family_transfer(uuid,numeric,text,date,text), public.family_transfer_delete(uuid), public.family_owner_rate(),
   public.family_spent(text) to authenticated;
+
+-- ---------- Общая касса семьи (песочница; в рабочую базу ещё не выложено) ----------
+-- Одна общая касса на семью: кто сколько положил, кто сколько взял и на что, пересчёт.
+-- Видят все члены семьи. Записывают все члены семьи (через функции ниже); пересчёт — только главный.
+-- Удалить запись может тот, кто её внёс, или главный. С личными тетрадями касса не связана.
+create table if not exists public.family_kassa (
+  id         uuid primary key default gen_random_uuid(),
+  family_id  uuid not null references public.families(id) on delete cascade,
+  date       date not null default current_date,
+  kind       text not null check (kind in ('in','out','fix')),
+  amount     numeric not null check (amount <> 0 and abs(amount) <= 1e13 and (kind = 'fix' or amount > 0)),
+  cur        text not null check (cur in ('UZS','USD')),
+  who_user   uuid references auth.users(id) on delete set null,
+  who_name   text not null default '' check (length(who_name) <= 60),
+  cat        text not null default '' check (length(cat) <= 40),
+  note       text not null default '' check (length(note) <= 300),
+  created_by uuid not null references auth.users(id),
+  created_at timestamptz not null default now()
+);
+create index if not exists family_kassa_fam_date on public.family_kassa (family_id, date desc, created_at desc);
+alter table public.family_kassa enable row level security;
+drop policy if exists "kassa read" on public.family_kassa;
+create policy "kassa read" on public.family_kassa for select to authenticated using (family_id = public.my_family());
+
+create or replace function public.family_kassa_add(p_kind text, p_amount numeric, p_cur text, p_date date,
+  p_who_user uuid default null, p_who_name text default '', p_cat text default '', p_note text default '') returns uuid
+language plpgsql security definer set search_path to 'public' as $$
+declare f uuid := public.my_family(); nm text; k uuid := gen_random_uuid();
+begin
+  if f is null then raise exception 'Вы не в семье'; end if;
+  if p_kind not in ('in','out','fix') then raise exception 'Неизвестный вид записи'; end if;
+  if p_cur not in ('UZS','USD') then raise exception 'Валюта: сум или доллар'; end if;
+  if p_kind = 'fix' then
+    if public.my_family_role() is distinct from 'owner' then raise exception 'Пересчитывать кассу может только главный'; end if;
+    if p_amount is null or p_amount = 0 then raise exception 'Разница пересчёта не может быть нулём'; end if;
+  elsif not (p_amount > 0) then raise exception 'Сумма должна быть больше нуля';
+  end if;
+  if p_who_user is not null then
+    select name into nm from public.family_members where family_id = f and user_id = p_who_user;
+    if nm is null then raise exception 'Этого человека нет в семье'; end if;
+  else
+    nm := left(trim(coalesce(p_who_name, '')), 60);
+    if p_kind <> 'fix' and nm = '' then raise exception 'Укажите, кто положил или взял'; end if;
+  end if;
+  if p_kind = 'out' and trim(coalesce(p_cat, '')) = '' then raise exception 'Выберите, на что ушли деньги'; end if;
+  insert into public.family_kassa(id, family_id, date, kind, amount, cur, who_user, who_name, cat, note, created_by)
+  values (k, f, coalesce(p_date, current_date), p_kind, p_amount, p_cur, p_who_user, nm,
+          case when p_kind = 'out' then left(trim(p_cat), 40) else '' end, left(trim(coalesce(p_note, '')), 300), auth.uid());
+  return k;
+end $$;
+
+create or replace function public.family_kassa_delete(p_id uuid) returns void
+language plpgsql security definer set search_path to 'public' as $$
+begin
+  delete from public.family_kassa
+  where id = p_id and family_id = public.my_family()
+    and (created_by = auth.uid() or public.my_family_role() = 'owner');
+  if not found then raise exception 'Запись не найдена или удалить её может только тот, кто внёс, или главный'; end if;
+end $$;
+
+revoke execute on function public.family_kassa_add(text,numeric,text,date,uuid,text,text,text), public.family_kassa_delete(uuid) from public, anon;
+grant execute on function public.family_kassa_add(text,numeric,text,date,uuid,text,text,text), public.family_kassa_delete(uuid) to authenticated;

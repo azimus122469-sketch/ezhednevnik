@@ -262,6 +262,19 @@
   .favs{display:inline-flex}.favs .fav+.fav{margin-left:-7px}
   .famtop{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;font-size:16px}
   .famkassa{border-color:var(--rose)}
+  .kas{border-color:var(--green)}
+  .kas-big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;margin:2px 0 6px;line-height:1.2;word-break:break-word}
+  .kas-big .neg{color:var(--red)}
+  .kas-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  .kas-btns .btn{margin:0}
+  .kasrow{display:flex;align-items:flex-start;gap:9px;padding:9px 0;border-top:1px solid var(--edge);cursor:pointer}
+  .kasrow:first-of-type{border-top:none}
+  .kasrow .kd{flex:0 0 38px;font-size:12px;color:var(--ink-faint);padding-top:5px;font-variant-numeric:tabular-nums}
+  .kasrow .km{flex:1 1 auto;min-width:0}
+  .kasrow .ka{font-weight:700;font-size:14.5px;font-variant-numeric:tabular-nums}
+  .kasrow .kn{font-size:13px;color:var(--ink-soft);overflow-wrap:anywhere}
+  .kasrow .kx{font-size:11.5px;color:var(--ink-faint)}
+  .famsec{margin:22px 4px 8px;font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-faint)}
   .famk-l{font-size:12.5px;color:var(--ink-soft)}
   .famk-big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;margin:2px 0 10px}
   .famk-big.neg{color:var(--red)}
@@ -1085,7 +1098,7 @@ function render(){
   document.documentElement.style.zoom = (ui.wide && ui.zoom!==1) ? ui.zoom : "";
   famTabsApply();
   renderHeader(); renderSync(); renderDraftBar();
-  $("#monthBar").style.display = (ui.tab==="goals"||ui.tab==="set"||ui.tab==="ai"||(ui.tab==="fam"&&!isFamOwner())) ? "none" : "flex";
+  $("#monthBar").style.display = (ui.tab==="goals"||ui.tab==="set"||ui.tab==="ai"||(ui.tab==="fam"&&!famOk())) ? "none" : "flex";
   $("#addBtn").style.display = (ui.tab==="ai"||ui.tab==="fam") ? "none" : "";
   $("#chips").style.display = (ui.tab==="book") ? "flex" : "none";
   const v=$("#view"); v.innerHTML="";
@@ -3137,7 +3150,7 @@ $("#modal").addEventListener("change",drSoon);
 $("#modal").addEventListener("click",drSoon);
 document.addEventListener("visibilitychange",()=>{ if(document.hidden){ clearTimeout(drTimer); drStore(); } });
 window.addEventListener("pagehide",()=>{ clearTimeout(drTimer); drStore(); });
-function closeModalRaw(){ aiStop(); $("#scrim").hidden=true; draft=null; gdraft=null; cdraft=null; sdraft=null; stdraft=null; dbdraft=null; fdraft=null; rdraft=null; xdraft=null; }
+function closeModalRaw(){ aiStop(); $("#scrim").hidden=true; draft=null; gdraft=null; cdraft=null; sdraft=null; stdraft=null; dbdraft=null; fdraft=null; rdraft=null; xdraft=null; kdraft=null; }
 /* после успешного сохранения или удаления: черновик этого вида больше не нужен */
 function closeModal(){
   const k=drKind();
@@ -4257,7 +4270,7 @@ function famNorm(f){
   if(!f||typeof f!=="object") return null;
   if(f.pending&&!f.family) return {pending:f.pending};
   const ok=f.family&&Array.isArray(f.members)&&Array.isArray(f.entries)&&f.members.every(m=>m&&(m.role==="owner"||m.role==="member"));
-  return ok ? Object.assign({invites:[],spent:null},f) : null;
+  return ok ? Object.assign({invites:[],spent:null,kassa:null},f) : null;
 }
 function famMe(){ return famOk() ? S.fam.members.find(m=>m.user_id===myUid())||null : null; }
 function famRole(){ const m=famMe(); return m?m.role:null; }
@@ -4283,8 +4296,10 @@ async function famPull(){
   const f=fs[0];
   const ms=await api("/rest/v1/family_members?select=*&order=joined_at.asc");
   const fam={ family:{id:f.id,name:f.name,owner_id:f.owner_id,cats:Array.isArray(f.cats)&&f.cats.length?f.cats:FAM_CATS_DEF},
-              members:ms||[], entries:[], invites:[], spent:null };
+              members:ms||[], entries:[], invites:[], spent:null, kassa:null };
   const prev=S.fam; S.fam=fam;
+  try{ fam.kassa=(await api("/rest/v1/family_kassa?select=*&order=date.desc,created_at.desc&limit=3000"))||[]; }
+  catch(e){ fam.kassa=prev&&Array.isArray(prev.kassa)&&prev.family&&prev.family.id===f.id ? prev.kassa : null; }
   if(isFamOwner()){
     const ids=famOthers().map(m=>m.user_id);
     if(ids.length){
@@ -4331,7 +4346,7 @@ async function demoSwitch(uid){
   await sync(); window.scrollTo(0,0);
 }
 /* ---- что скрыто у участника ---- */
-const MEMBER_HIDDEN_TABS=["goals","ai","fam"];
+const MEMBER_HIDDEN_TABS=["goals","ai"];
 function famTabsApply(){
   const mem=isMember();
   document.querySelectorAll(".tab").forEach(t=>{ const k=t.dataset.tab;
@@ -4412,6 +4427,210 @@ function openXferEntry(e){
   m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
   $("#scrim").hidden=false;
 }
+/* ---- общая касса семьи ----
+   Одна касса на всю семью: кто сколько положил, кто сколько взял и на что ушло. Видят и записывают все члены семьи,
+   пересчитывает главный. С личными тетрадями касса не связана: личные записи и кошельки от неё не меняются. */
+let kdraft=null;
+const kasOk=()=> famOk()&&Array.isArray(S.fam.kassa);
+const kasSign=r=> r.kind==="out"?-1:1;
+function kasSum(rows){ const o={UZS:0,USD:0}; rows.forEach(r=>{ o[r.cur]=(o[r.cur]||0)+kasSign(r)*Number(r.amount); }); return o; }
+function kasTxt(o,plus){
+  const p=[]; if(Math.round(o.UZS)) p.push((plus&&o.UZS>0?"+":"")+fmt(o.UZS,"UZS")); if(Math.round(o.USD*100)) p.push((plus&&o.USD>0?"+":"")+fmt(o.USD,"USD"));
+  return p.length?p.join(" и "):"0 сум";
+}
+function kasShort(o){ const p=[]; if(Math.round(o.UZS)) p.push(fmtShortCur(o.UZS,"UZS")); if(Math.round(o.USD*100)) p.push(fmtShortCur(o.USD,"USD")); return p.join(" + ")||"0"; }
+const kasBase=o=> toBase(o.UZS,"UZS")+toBase(o.USD,"USD");
+function kasWho(r){ const m=r.who_user?famMember(r.who_user):null; return m?{m,name:m.name}:{m:null,name:r.who_name||(r.kind==="fix"?"Пересчёт":"—")}; }
+function kasAv(r,size){ const w=kasWho(r); return famAv(w.m||{name:w.name,color:"#8A8F98"},size); }
+function kasFem(n){ n=String(n||"").trim(); return /а$|я$/.test(n)&&!/^(Илья|Никита|Саша|Миша|Коля)$/.test(n); }
+function kasLine(r){
+  const w=kasWho(r), extra=[r.kind==="out"?r.cat:"",r.note].filter(Boolean).map(escapeHtml).join(" · ");
+  if(r.kind==="fix") return "Пересчёт кассы"+(r.note&&r.note!=="Пересчёт кассы"&&r.note!=="Пересчитали кассу"?" · "+escapeHtml(r.note):"");
+  const verb = w.m ? (r.kind==="in"?(kasFem(w.name)?"положила":"положил"):(kasFem(w.name)?"взяла":"взял")) : (r.kind==="in"?"в кассу":"из кассы");
+  return escapeHtml(w.name)+" "+verb+(extra?" · "+extra:"");
+}
+async function kasPull(){
+  if(!famOk()) return;
+  S.fam.kassa=(await api("/rest/v1/family_kassa?select=*&order=date.desc,created_at.desc&limit=3000"))||[];
+  cacheSave();
+}
+function kasRowsMonth(ym){ return S.fam.kassa.filter(r=>String(r.date).slice(0,7)===ym); }
+function kasGroup(rows){
+  const g={}; rows.forEach(r=>{ const w=kasWho(r), k=r.who_user||("n:"+w.name);
+    const x=g[k]||(g[k]={r,name:w.name,o:{UZS:0,USD:0},notes:{}}); x.o[r.cur]+=Number(r.amount);
+    if(r.note) x.notes[r.note.toLowerCase()]=r.note; });
+  return Object.values(g).sort((a,b)=>kasBase(b.o)-kasBase(a.o));
+}
+function kasHeadBlock(){
+  const K=S.fam.kassa, bal=kasSum(K), b=document.createElement("div"); b.className="block kas";
+  const neg=c=> bal[c]<0?' class="neg"':"";
+  let big='<div'+neg("UZS")+'>'+fmt(bal.UZS,"UZS")+'</div>'; if(Math.round(bal.USD*100)) big+='<div'+neg("USD")+'>'+fmt(bal.USD,"USD")+'</div>';
+  b.innerHTML='<div class="famtop"><b>Общая касса</b><span class="favs">'+S.fam.members.map(m=>famAv(m,24)).join("")+'</span></div>'+
+    '<div class="famk-l">Сейчас в кассе</div><div class="kas-big">'+big+'</div>'+
+    (Math.round(bal.USD*100)&&Math.round(bal.UZS)?'<div class="famk-l">Всего ≈ '+fmt(kasBase(bal))+' по курсу '+Math.round(S.settings.rate).toLocaleString("ru-RU").replace(/\u00A0/g," ")+' сум за $1</div>':"")+
+    (!K.length?'<div class="hint" style="margin:8px 0 0">'+(isFamOwner()?"Касса пока пустая. Начните с пересчёта: сколько денег в ней сейчас.":"Касса пока пустая. Положите деньги или дождитесь, когда главный её пересчитает.")+'</div>':"");
+  const row=document.createElement("div"); row.className="kas-btns";
+  const a=document.createElement("button"); a.className="btn"; a.textContent="+ Положил"; a.onclick=()=>openKas("in");
+  const t=document.createElement("button"); t.className="btn ghost"; t.textContent="− Взял"; t.onclick=()=>openKas("out");
+  row.append(a,t); b.appendChild(row);
+  if(isFamOwner()){ const f=document.createElement("button"); f.className="btn ghost"; f.style.marginTop="8px"; f.textContent="Пересчитать кассу"; f.onclick=openKasFix; b.appendChild(f); }
+  return b;
+}
+function kasMonthBlocks(ym){
+  const out=[], rows=kasRowsMonth(ym), mname=MONTHS[+ym.slice(5)-1].toLowerCase(), cur=ym===todayISO().slice(0,7);
+  const before=kasSum(S.fam.kassa.filter(r=>String(r.date)<ym+"-01")), after=kasSum(S.fam.kassa.filter(r=>String(r.date).slice(0,7)<=ym));
+  const ins=rows.filter(r=>r.kind==="in"), outs=rows.filter(r=>r.kind==="out"), fixes=rows.filter(r=>r.kind==="fix");
+  const sIn=kasSum(ins), sOut0=kasSum(outs), sOut={UZS:-sOut0.UZS,USD:-sOut0.USD}, sFix=kasSum(fixes);
+  const m=document.createElement("div"); m.className="block";
+  m.innerHTML='<h2>Касса за '+mname+'</h2>'+kv("Было на 1 "+MONTHS_GEN[+ym.slice(5)-1],kasTxt(before))+kv("Положили",ins.length?kasTxt(sIn,true):"—")+
+    kv("Взяли",outs.length?kasTxt(sOut0):"—")+(fixes.length?kv("Пересчёт",kasTxt(sFix,true)):"")+kv(cur?"Сейчас":"На конец месяца",kasTxt(after));
+  out.push(m);
+  // кто сколько положил
+  const p=document.createElement("div"); p.className="block"; p.innerHTML="<h2>Кто сколько положил</h2>";
+  const gi=kasGroup(ins), ti=kasBase(sIn);
+  if(!gi.length) p.insertAdjacentHTML("beforeend",'<div class="hint" style="margin:0">В этом месяце в кассу ещё ничего не клали.</div>');
+  gi.forEach(x=>{ const pct=ti?Math.round(kasBase(x.o)/ti*100):0, col=(kasWho(x.r).m||{color:"#8A8F98"}).color;
+    p.insertAdjacentHTML("beforeend",'<div class="stat"><div class="stat-top"><div class="stat-name">'+kasAv(x.r,20)+' '+escapeHtml(x.name)+'</div><div class="stat-val">'+kasTxt(x.o)+
+      ' <span style="color:var(--ink-faint);font-weight:400">'+pct+'%</span></div></div><div class="bar"><i style="width:'+pct+'%;background:'+col+'"></i></div>'+
+      (Object.keys(x.notes).length?'<div class="stat-sub">'+Object.values(x.notes).slice(0,4).map(escapeHtml).join(" · ")+'</div>':"")+'</div>'); });
+  out.push(p);
+  // на что ушло
+  const c=document.createElement("div"); c.className="block"; c.innerHTML="<h2>На что ушло</h2>";
+  const C={}; outs.forEach(r=>{ const k=r.cat||"Другое", x=C[k]||(C[k]={o:{UZS:0,USD:0},by:{}}); x.o[r.cur]+=Number(r.amount);
+    const w=kasWho(r), wk=r.who_user||("n:"+w.name), y=x.by[wk]||(x.by[wk]={name:w.name,color:(w.m||{color:"#8A8F98"}).color,o:{UZS:0,USD:0}}); y.o[r.cur]+=Number(r.amount); });
+  const cats=Object.entries(C).sort((a,b)=>kasBase(b[1].o)-kasBase(a[1].o)), to=kasBase(sOut);
+  if(!cats.length) c.insertAdjacentHTML("beforeend",'<div class="hint" style="margin:0">В этом месяце из кассы ещё ничего не брали.</div>');
+  cats.forEach(([k,x])=>{ const v=kasBase(x.o), pct=to?Math.round(v/to*100):0, by=Object.values(x.by).sort((a,b)=>kasBase(b.o)-kasBase(a.o));
+    const seg=by.map(y=>'<i style="width:'+(v?kasBase(y.o)/v*100:0)+'%;background:'+y.color+'"></i>').join("");
+    c.insertAdjacentHTML("beforeend",'<div class="stat"><div class="stat-top"><div class="stat-name">'+escapeHtml(k)+'</div><div class="stat-val">'+kasTxt(x.o)+
+      ' <span style="color:var(--ink-faint);font-weight:400">'+pct+'%</span></div></div><div class="bar fambar">'+seg+'</div><div class="stat-sub">брали: '+by.map(y=>escapeHtml(y.name)+" "+kasShort(y.o)).join(" · ")+'</div></div>'); });
+  if(outs.length){
+    const gw=kasGroup(outs);
+    c.insertAdjacentHTML("beforeend",'<div class="field" style="margin:14px 0 4px"><label>Кто сколько взял</label></div>');
+    gw.forEach(x=>c.insertAdjacentHTML("beforeend",'<div class="fmem">'+kasAv(x.r,20)+'<div class="fnm">'+escapeHtml(x.name)+'</div><b>'+kasTxt(x.o)+'</b></div>'));
+  }
+  out.push(c);
+  // движение
+  const l=document.createElement("div"); l.className="block"; l.innerHTML="<h2>Все записи кассы за "+mname+"</h2>";
+  if(!rows.length) l.insertAdjacentHTML("beforeend",'<div class="hint" style="margin:0">Записей за этот месяц нет.</div>');
+  rows.forEach(r=>{
+    const by=r.created_by&&r.created_by!==r.who_user?famMember(r.created_by):null;
+    const d=document.createElement("div"); d.className="kasrow"; d.tabIndex=0;
+    const sign=kasSign(r)*Number(r.amount), clr=r.kind==="in"?"var(--green)":r.kind==="out"?"var(--ink)":"var(--blue)";
+    d.innerHTML='<div class="kd">'+String(r.date).slice(8,10)+"."+String(r.date).slice(5,7)+'</div>'+kasAv(r,26)+
+      '<div class="km"><div class="ka" style="color:'+clr+'">'+(sign>0?"+ ":"− ")+fmt(Math.abs(sign),r.cur)+'</div><div class="kn">'+kasLine(r)+'</div>'+
+      (by?'<div class="kx">записал'+(kasFem(by.name)?"а":"")+' '+escapeHtml(by.name)+'</div>':"")+'</div>';
+    d.onclick=()=>kasOpen(r); l.appendChild(d); });
+  if(rows.length){ const xl=document.createElement("button"); xl.className="btn ghost"; xl.style.marginTop="12px"; xl.textContent="Касса за "+mname+" в Excel"; xl.onclick=()=>kasXlsx(ym); l.appendChild(xl); }
+  out.push(l);
+  return out;
+}
+function kasBlocks(ym){
+  if(!kasOk()){ const b=document.createElement("div"); b.className="block"; b.innerHTML='<h2>Общая касса</h2><div class="hint" style="margin:0">Касса загружается. Если не появилась — нужна связь с интернетом.</div>'; return [b]; }
+  return [kasHeadBlock()].concat(kasMonthBlocks(ym));
+}
+/* ---- записать в кассу ---- */
+function openKas(kind){
+  kdraft={kind,amount:"",cur:"UZS",who:myUid(),other:"",cat:"",note:"",date:todayISO()}; drawKas();
+}
+function readKas(){ const m=$("#modal"); if(!m.querySelector("#kA")) return;
+  kdraft.amount=m.querySelector("#kA").value; kdraft.note=m.querySelector("#kN").value; kdraft.date=m.querySelector("#kD").value||todayISO();
+  const o=m.querySelector("#kO"); if(o) kdraft.other=o.value; }
+function drawKas(){
+  const m=$("#modal"), d=kdraft, inn=d.kind==="in";
+  m.innerHTML='<button class="mclose" id="mClose" aria-label="Закрыть">×</button><h3>'+(inn?"Положить в кассу":"Взять из кассы")+'</h3>'+
+    '<div class="two"><div class="field"><label for="kA">Сумма</label><input id="kA" inputmode="decimal" placeholder="'+(d.cur==="USD"?"100":"500 000")+'" value="'+escapeHtml(d.amount)+'"></div>'+
+    '<div class="field"><label for="kD">Дата</label><input id="kD" type="date" value="'+escapeHtml(d.date)+'"></div></div>'+
+    '<div class="field"><label>Валюта</label><div class="bseg" id="kC"></div></div>'+
+    '<div class="field"><label>'+(inn?"Кто положил":"Кто взял")+'</label><div class="picker two-col" id="kW"></div>'+
+    (d.who==="other"?'<input id="kO" style="margin-top:8px" placeholder="'+(inn?"например: Пенсия, Аренда":"например: Мастер, Соседи")+'" value="'+escapeHtml(d.other)+'">':"")+'</div>'+
+    (inn?"":'<div class="field"><label>На что</label><div class="catpick" id="kCat"></div></div>')+
+    '<div class="field"><label for="kN">Заметка</label><input id="kN" placeholder="'+(inn?"зарплата, пенсия":"базар, свет и газ")+'" value="'+escapeHtml(d.note)+'"></div>'+
+    '<div class="hint">Запись увидит вся семья. Личные тетради и кошельки от неё не меняются.</div>';
+  const cs=m.querySelector("#kC");
+  [["UZS","Сум"],["USD","Доллар $"]].forEach(([k,t])=>{ const b=document.createElement("button"); b.type="button"; b.textContent=t; b.className=d.cur===k?"on":"";
+    b.onclick=()=>{ readKas(); d.cur=k; drawKas(); }; cs.appendChild(b); });
+  const pw=m.querySelector("#kW");
+  S.fam.members.forEach(p=>{ const b=document.createElement("button"); b.className="pick"+(d.who===p.user_id?" on":""); b.innerHTML=famAv(p,20)+" "+escapeHtml(p.name)+(p.user_id===myUid()?" (я)":"");
+    b.onclick=()=>{ readKas(); d.who=p.user_id; drawKas(); }; pw.appendChild(b); });
+  const ob=document.createElement("button"); ob.className="pick"+(d.who==="other"?" on":""); ob.textContent=inn?"Другой источник":"Другое";
+  ob.onclick=()=>{ readKas(); d.who="other"; drawKas(); setTimeout(()=>{ const o=$("#kO"); if(o) o.focus(); },30); }; pw.appendChild(ob);
+  if(!inn){ const cp=m.querySelector("#kCat");
+    famCats().forEach(k=>{ const b=document.createElement("button"); b.type="button"; b.textContent=k; b.className=d.cat===k?"on":"";
+      b.onclick=()=>{ readKas(); d.cat=k; drawKas(); }; cp.appendChild(b); }); }
+  const ok=document.createElement("button"); ok.className="btn"; ok.textContent="Записать"; ok.onclick=commitKas; m.appendChild(ok);
+  m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
+  $("#scrim").hidden=false;
+}
+async function commitKas(){
+  readKas(); const d=kdraft, p=parseAmount(d.amount);
+  if(!p||!(p.amount>0)){ toast("Впишите сумму"); return; }
+  if(p.cur) d.cur=p.cur;
+  if(d.who==="other"&&!d.other.trim()){ toast(d.kind==="in"?"Впишите, откуда деньги":"Впишите, кто взял"); return; }
+  if(d.kind==="out"&&!d.cat){ toast("Выберите, на что ушли деньги"); return; }
+  const btn=$("#modal .btn"); if(btn) btn.disabled=true;
+  try{
+    await famRpc("family_kassa_add",{p_kind:d.kind,p_amount:p.amount,p_cur:d.cur,p_date:d.date,p_who_user:d.who==="other"?null:d.who,
+      p_who_name:d.who==="other"?d.other.trim():"",p_cat:d.kind==="out"?d.cat:"",p_note:d.note.trim()});
+    closeModalRaw(); ui.month=d.date.slice(0,7); await kasPull(); toast(d.kind==="in"?"Записано: положили в кассу":"Записано: взяли из кассы"); render();
+  }catch(e){ toast(e.message||"Не получилось: нужна связь с интернетом"); if(btn) btn.disabled=false; }
+}
+/* ---- пересчёт (только главный): касса становится равной тому, что в ней на самом деле ---- */
+function openKasFix(){
+  const bal=kasSum(S.fam.kassa), m=$("#modal"), num=(v,c)=>c==="USD"?String(Math.round(v*100)/100):String(Math.round(v));
+  kdraft={kind:"fix"};
+  m.innerHTML='<button class="mclose" id="mClose" aria-label="Закрыть">×</button><h3>Пересчитать кассу</h3>'+
+    '<div class="hint" style="margin-top:0">Посчитайте деньги в кассе и впишите, сколько там на самом деле. Разница запишется как «Пересчёт», и остаток станет верным.</div>'+
+    '<div class="two"><div class="field"><label for="fxU">Сумов в кассе</label><input id="fxU" inputmode="decimal" value="'+num(bal.UZS,"UZS")+'"></div>'+
+    '<div class="field"><label for="fxD">Долларов в кассе</label><input id="fxD" inputmode="decimal" value="'+num(bal.USD,"USD")+'"></div></div>'+
+    '<div class="field"><label for="fxN">Заметка</label><input id="fxN" placeholder="например: посчитали вместе с Мадиной"></div>';
+  const ok=document.createElement("button"); ok.className="btn"; ok.textContent="Сохранить пересчёт";
+  ok.onclick=async()=>{
+    const want={UZS:$("#fxU").value,USD:$("#fxD").value}, note=$("#fxN").value.trim()||"Пересчёт кассы", jobs=[];
+    for(const c of ["UZS","USD"]){ const raw=String(want[c]).trim(); if(raw==="") continue; const p=parseAmount(raw);
+      if(!p||!(p.amount>=0)){ toast("Не понял сумму: "+raw); return; }
+      const diff=c==="USD"?Math.round((p.amount-bal[c])*100)/100:Math.round(p.amount-bal[c]); if(diff) jobs.push({c,diff}); }
+    if(!jobs.length){ toast("Всё сходится, пересчёт не нужен"); closeModalRaw(); render(); return; }
+    ok.disabled=true;
+    try{ for(const j of jobs) await famRpc("family_kassa_add",{p_kind:"fix",p_amount:j.diff,p_cur:j.c,p_date:todayISO(),p_who_user:null,p_who_name:"",p_cat:"",p_note:note});
+      closeModalRaw(); ui.month=todayISO().slice(0,7); await kasPull(); toast("Касса пересчитана"); render(); }
+    catch(e){ toast(e.message||"Нужна связь с интернетом"); ok.disabled=false; }
+  };
+  m.appendChild(ok);
+  m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
+  $("#scrim").hidden=false;
+}
+/* ---- одна запись кассы ---- */
+function kasOpen(r){
+  const m=$("#modal"), by=famMember(r.created_by), sign=kasSign(r)*Number(r.amount);
+  const can=r.created_by===myUid()||isFamOwner();
+  m.innerHTML='<button class="mclose" id="mClose">×</button><h3>'+(r.kind==="in"?"Положили в кассу":r.kind==="out"?"Взяли из кассы":"Пересчёт кассы")+'</h3>'+
+    '<div style="font-size:15px;line-height:1.6;margin-bottom:12px"><b>'+(sign>0?"+ ":"− ")+fmt(Math.abs(sign),r.cur)+'</b> · '+dmy(r.date+"T00:00:00")+'<br>'+kasLine(r)+
+    (by?'<br><span style="color:var(--ink-faint);font-size:13px">Записал'+(kasFem(by.name)?"а":"")+' '+escapeHtml(by.name)+' · '+dmy(r.created_at)+' '+hhmm(r.created_at)+'</span>':"")+'</div>'+
+    '<div class="hint">'+(can?"Исправить запись нельзя: удалите её и внесите заново.":"Удалить запись может тот, кто её внёс, или главный.")+'</div>';
+  if(can){ const del=document.createElement("button"); del.className="btn danger"; del.textContent="Удалить запись"; let armed=false;
+    del.onclick=async()=>{ if(!armed){ armed=true; del.textContent="Нажмите ещё раз: удалить"; return; }
+      try{ await famRpc("family_kassa_delete",{p_id:r.id}); closeModalRaw(); await kasPull(); toast("Запись удалена"); render(); }catch(e){ toast(e.message||"Нужна связь с интернетом"); } };
+    m.appendChild(del); }
+  m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
+  $("#scrim").hidden=false;
+}
+function kasXlsx(ym){
+  const rows=kasRowsMonth(ym).slice().reverse(), mn=MONTHS[+ym.slice(5)-1]+" "+ym.slice(0,4);
+  const before=kasSum(S.fam.kassa.filter(r=>String(r.date)<ym+"-01")), after=kasSum(S.fam.kassa.filter(r=>String(r.date).slice(0,7)<=ym));
+  const R=[[{v:"Общая касса «"+S.fam.family.name+"» · "+mn,s:"title"}],
+    [{v:"Было на 1-е: "+kasTxt(before)+" · стало: "+kasTxt(after),s:"hint"}],[],
+    {ht:30,cells:["Дата","Кто","Что","На что","Сумма","Валюта","Заметка","Записал"].map(h=>({v:h,s:"hdr"}))}];
+  rows.forEach(r=>{ const w=kasWho(r), by=famMember(r.created_by)||{name:""};
+    R.push([{v:xlSerial(String(r.date)),s:"tdate"},{v:w.name,s:"td"},{v:r.kind==="in"?"Положил":r.kind==="out"?"Взял":"Пересчёт",s:"td"},{v:r.cat||"",s:"td"},
+      {v:kasSign(r)*Number(r.amount),s:r.cur==="USD"?"tsdec":"tsint"},{v:r.cur==="USD"?"$":"сум",s:"td"},{v:r.note||"",s:"td"},{v:by.name,s:"td"}]); });
+  const bytes=xlsxBuild([{name:"Касса",rows:R,widths:[12,16,12,16,15,8,30,14],freeze:4,autoFilter:"A4:H"+R.length}]);
+  const blob=new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="Ezhednevnik_kassa_"+ym+".xlsx";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  toast("Касса в Excel готова");
+}
+
 /* ---- смета семьи ---- */
 function famCons(ym){
   const P={}; S.fam.members.forEach(m=>P[m.user_id]={m,inc:{in:0,gift:0,alloc:0},incT:0,exp:0,out:0,got:0});
@@ -4457,8 +4676,10 @@ function famStartBlock(){
 function viewFamily(){
   const box=document.createElement("div");
   if(!famOk()){ box.appendChild(famStartBlock()); return box; }
-  if(!isFamOwner()){ box.appendChild(famMemberBlock()); return box; }
+  if(!isFamOwner()){ kasBlocks(ui.month).forEach(x=>box.appendChild(x)); box.appendChild(famMemberBlock()); return box; }
   famMarkSeen();
+  kasBlocks(ui.month).forEach(x=>box.appendChild(x));
+  box.insertAdjacentHTML("beforeend",'<div class="famsec">Смета по личным тетрадям</div>');
   const ym=ui.month, K=famCons(ym), F=S.fam, mname=MONTHS[+ym.slice(5)-1].toLowerCase();
   const fb=document.getElementById("famBadge"); if(fb) fb.hidden=true;
   // шапка
