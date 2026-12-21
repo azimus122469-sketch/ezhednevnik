@@ -674,9 +674,14 @@ let S = {
               notifyTime:"21:00", checks:{}, payPct:10, payBase:"all" }
 };
 let queue = [];
+/* вид при первом открытии: телефон (палец, узкий экран) — телефонный, компьютер — как на компьютере.
+   Кто уже пользовался приложением на этом устройстве и ничего не выбирал, остаётся на прежнем виде (как на компьютере). */
+function phoneLike(){ try{ return matchMedia("(pointer:coarse)").matches && Math.min(screen.width,screen.height)<820; }catch(e){ return false; } }
+function initWide(){ const v=LS.get("ezh:ver"); if(v==="pc") return true; if(v==="mobile") return false;
+  return LS.get(K_SESSION) ? true : !phoneLike(); }
 let ui = { tab:"book", gv:"goals", month:ymNow(), filter:"all", wallet:"all", grid:false,
            syncing:false, lastError:null,
-           wide:(LS.get("ezh:ver")!=="mobile"), xf:{}, xs:{k:"date",dir:1}, tblAll:false,
+           wide:initWide(), xf:{}, xs:{k:"date",dir:1}, tblAll:false,
            zoom:parseFloat(LS.get("ezh:zoom"))||1, bv:(["feed","a"].includes(LS.get("ezh:bv"))?LS.get("ezh:bv"):"feed"), hm:"out", openDays:{} };
 
 function ymNow(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); }
@@ -753,7 +758,7 @@ function signOut(){
   session=null; LS.del(K_SESSION); LS.del(K_CACHE); LS.del(K_QUEUE); DR={}; LS.del(K_DRAFTS);
   S={ entries:[], goals:[], steps:[], debts:[], fuel:[], recurring:[], bank:[], fam:null, settings:{ starts:{}, base:"USD", rate:12600,
       rateSource:"cbu", notifyTime:"21:00", checks:{}, payPct:10, payBase:"all" } };
-  queue=[]; boot();
+  queue=[]; ui.wide=initWide(); applyViewport(); boot();
 }
 
 /* ---------- кэш и очередь ---------- */
@@ -1094,9 +1099,10 @@ const $ = s => document.querySelector(s);
 function render(){
   if(!session) return;
   navTrack();
+  famTabsApply();
+  if(isRelative()&&ui.wide){ ui.wide=false; applyViewport(); }
   document.body.classList.toggle("wide", ui.wide);
   document.documentElement.style.zoom = (ui.wide && ui.zoom!==1) ? ui.zoom : "";
-  famTabsApply();
   renderHeader(); renderSync(); renderDraftBar();
   $("#monthBar").style.display = (ui.tab==="goals"||ui.tab==="set"||ui.tab==="ai"||(ui.tab==="fam"&&!famOk())) ? "none" : "flex";
   $("#addBtn").style.display = (ui.tab==="ai"||ui.tab==="fam") ? "none" : "";
@@ -1159,7 +1165,7 @@ function renderHeader(){
   all.className="chip"+(ui.filter==="all"?" on":""); all.textContent="Все";
   all.onclick=()=>{ ui.filter="all"; render(); };
   chips.appendChild(all);
-  const chipCols = isMember()
+  const chipCols = isRelative()
     ? [{id:"in",short:"Приход",color:"var(--green)"},{id:"exp",short:"Расход",color:"var(--rose)",icon:"byt"}]
     : COLS;
   chipCols.forEach(c=>{
@@ -1175,6 +1181,10 @@ function renderHeader(){
 
 function viewBook(){
   const box=document.createElement("div");
+  if(S.fam&&S.fam.pending){ const pd=S.fam.pending, ib=document.createElement("div"); ib.className="block famkassa";
+    ib.innerHTML='<h2>Вас пригласили в семью</h2><div style="font-size:14px;line-height:1.5;margin-bottom:10px">'+escapeHtml(pd.owner_name||"Главный")+' приглашает вас в семью «'+escapeHtml(pd.family_name||"")+'». После вступления появится общая касса.</div>';
+    const go=document.createElement("button"); go.className="btn"; go.textContent="Открыть приглашение"; go.onclick=()=>{ ui.tab="fam"; render(); window.scrollTo(0,0); };
+    ib.appendChild(go); box.appendChild(ib); }
   const bb=bankBanner(); if(bb) box.appendChild(bb);
   const rb=recurBanner(); if(rb) box.appendChild(rb);
   const bar=document.createElement("div");
@@ -2235,7 +2245,7 @@ function commitSelf(){
 
 /* ---------- итоги ---------- */
 function viewSums(){
-  if(isMember()) return viewSumsMember();
+  if(isRelative()) return viewSumsMember();
   const box=document.createElement("div");
   const fc=forecastBlock(ui.month); if(fc) box.appendChild(fc);
   box.appendChild(budgetBlock(ui.month));
@@ -2441,7 +2451,7 @@ function viewSettings(){
   out.onclick=()=>{ if(confirm("Выйти из аккаунта?")) signOut(); };
   b4.appendChild(out);
   box.appendChild(b4);
-  box.appendChild(viewModeBlock());
+  if(!isRelative()) box.appendChild(viewModeBlock());
   box.appendChild(themeBlock());
 
   return box;
@@ -2672,7 +2682,7 @@ function openAdd(){
 }
 function openNewEntry(){
   if(!resuming && drResume("entry")) return;
-  draft={ id:null, date:todayISO(), col: isMember()?(ui.filter==="in"?"in":"byt"):(ui.filter!=="all"&&ui.filter!=="exp"?ui.filter:"in"), cat:"",
+  draft={ id:null, date:todayISO(), col: isRelative()?(ui.filter==="in"?"in":"byt"):(ui.filter!=="all"&&ui.filter!=="exp"?ui.filter:"in"), cat:"",
           amount:"", wallet: ui.wallet!=="all"?ui.wallet:"cash_uzs", note:"", rate:"", rateTouched:false };
   drawModal();
 }
@@ -2703,17 +2713,18 @@ function drawModal(){
       '<input id="fRate" inputmode="decimal" value="'+escapeHtml(draft.rate||"")+'"><div class="hint" id="fRateHint"></div></div>';
 
   const pick=m.querySelector("#pick");
-  if(isMember()){
+  if(isRelative()){
     pick.classList.add("two-col");
     [["in","Приход","in","var(--green)"],["exp","Расход","byt","var(--rose)"]].forEach(([k,t,ic,col])=>{
       const on=k==="in"?isInc(draft.col):!isInc(draft.col), b=document.createElement("button");
       b.className="pick"+(on?" on":""); if(on) b.style.borderColor=col; b.innerHTML=ico(ic,col,22)+t;
-      b.onclick=()=>{ readDraft(); if(k==="in"){ if(!isInc(draft.col)) draft.col="in"; } else if(isInc(draft.col)) draft.col=draft.cat==="Машина"?"auto":"byt"; aiClear("col"); drawModal(); };
+      b.onclick=()=>{ readDraft(); if(k==="in"){ if(!isInc(draft.col)) draft.col="in"; } else if(isInc(draft.col)) draft.col="byt"; aiClear("col"); drawModal(); };
       pick.appendChild(b); });
     if(!isInc(draft.col)){
       const ik=m.querySelector("#incKind"), ch=document.createElement("div"); ch.className="catpick";
-      famCats().forEach(k=>{ const x=document.createElement("button"); x.type="button"; x.textContent=k; x.className=draft.cat===k?"on":"";
-        x.onclick=()=>{ readDraft(); draft.cat=k; draft.col=k==="Машина"?"auto":"byt"; aiClear("col"); drawModal(); }; ch.appendChild(x); });
+      const rc=relCats(); if(draft.cat&&!rc.includes(draft.cat)) rc.push(draft.cat);
+      rc.forEach(k=>{ const x=document.createElement("button"); x.type="button"; x.textContent=k; x.className=draft.cat===k?"on":"";
+        x.onclick=()=>{ readDraft(); draft.cat=k; if(draft.col!=="auto") draft.col="byt"; aiClear("col"); drawModal(); }; ch.appendChild(x); });
       ik.innerHTML='<div class="inc-kind"><span>Статья</span></div>'; ik.appendChild(ch);
     }
   }else
@@ -2866,7 +2877,7 @@ function commit(isZero){
     amount=p.amount;
   }
   if(!isZero&&draft.need&&draft.need.includes("col")){ toast("Выберите статью: «Куда»"); return; }
-  if(!isZero&&isMember()&&!isInc(col)&&!draft.cat){ toast("Выберите статью расхода"); return; }
+  if(!isZero&&isRelative()&&!isInc(col)&&!draft.cat){ toast("Выберите статью расхода"); return; }
   const cat = isInc(col)||isZero ? "" : (draft.cat||"");
   if(!draft.wallet){ toast(isInc(col)?"Выберите, куда пришли деньги":"Выберите, откуда деньги"); return; }
   const w=walletById(draft.wallet);
@@ -3650,9 +3661,9 @@ function aiApply(r){
   readDraft();
   if(f.col&&(COLS.some(c=>c.id===f.col)||isInc(f.col))) draft.col=f.col;
   let famNeedCat=false;
-  if(isMember()&&!isInc(draft.col)){
-    const cat=famGuessCat((f.note||"")+" "+heard) || {auto:"Машина",byt:"Быт"}[f.col] || "";
-    if(cat&&famCats().includes(cat)){ draft.cat=cat; draft.col=cat==="Машина"?"auto":"byt"; } else { draft.col="byt"; famNeedCat=!draft.cat; }
+  if(isRelative()&&!isInc(draft.col)){
+    const cat=relGuessCat((f.note||"")+" "+heard) || {auto:"Транспорт",byt:"Быт"}[f.col] || "";
+    if(cat&&relCats().includes(cat)){ draft.cat=cat; draft.col="byt"; } else { draft.col="byt"; famNeedCat=!draft.cat; }
   }
   if(f.amount>0) draft.amount=String(f.amount);
   if(f.wallet&&WALLETS.some(w=>w.id===f.wallet)) draft.wallet=f.wallet;
@@ -4276,6 +4287,14 @@ function famMe(){ return famOk() ? S.fam.members.find(m=>m.user_id===myUid())||n
 function famRole(){ const m=famMe(); return m?m.role:null; }
 const isMember=()=> famRole()==="member";
 const isFamOwner=()=> famRole()==="owner";
+/* «родной»: участник семьи или приглашённый, который ещё не вступил. У родных телефонный вид и свои статьи:
+   без «Реализации», вместо «Машины» — «Транспорт» (машина одна, её расходы ведёт главный) */
+const isRelative=()=> isMember() || !!(S.fam&&S.fam.pending);
+function relCats(){ const out=[];
+  famCats().forEach(c=>{ if(/реализ/i.test(c)) return; const k=c==="Машина"?"Транспорт":c; if(!out.includes(k)) out.push(k); });
+  if(!out.includes("Транспорт")) out.splice(Math.max(0,out.indexOf("Такси")),0,"Транспорт");
+  return out; }
+function relGuessCat(note){ const c=famGuessCat(note); return c==="Машина"?"Транспорт":c; }
 function famMember(uid){ return famOk() ? S.fam.members.find(m=>m.user_id===uid)||null : null; }
 function famOthers(){ return famOk() ? S.fam.members.filter(m=>m.user_id!==myUid()) : []; }
 function famCats(){ return famOk()&&S.fam.family.cats&&S.fam.family.cats.length ? S.fam.family.cats : FAM_CATS_DEF; }
@@ -4341,14 +4360,14 @@ async function demoSwitch(uid){
   LS.set(K_SESSION,JSON.stringify(session)); LS.del(K_CACHE);
   S.entries=[]; S.goals=[]; S.steps=[]; S.debts=[]; S.fuel=[]; S.recurring=[]; S.bank=[]; S.fam=null;
   S.settings={ starts:{}, base:"USD", rate:12600, rateSource:"cbu", notifyTime:"21:00", checks:{}, payPct:10, payBase:"all" };
-  famUi={aiMap:{},aiText:"",aiBusy:false,aiYm:"",inv:null}; ui.tab="book"; ui.filter="all"; ui.wallet="all"; ui.who="all";
+  famUi={aiMap:{},aiText:"",aiBusy:false,aiYm:"",inv:null}; ui.wide=initWide(); applyViewport(); ui.tab="book"; ui.filter="all"; ui.wallet="all"; ui.who="all";
   if(window.AI){ AI.loaded=false; }
   await sync(); window.scrollTo(0,0);
 }
 /* ---- что скрыто у участника ---- */
 const MEMBER_HIDDEN_TABS=["goals","ai"];
 function famTabsApply(){
-  const mem=isMember();
+  const mem=isRelative();
   document.querySelectorAll(".tab").forEach(t=>{ const k=t.dataset.tab;
     t.hidden = mem ? MEMBER_HIDDEN_TABS.includes(k) : false; });
   if(mem && MEMBER_HIDDEN_TABS.includes(ui.tab)) ui.tab="book";
@@ -4556,7 +4575,7 @@ function drawKas(){
   const ob=document.createElement("button"); ob.className="pick"+(d.who==="other"?" on":""); ob.textContent=inn?"Другой источник":"Другое";
   ob.onclick=()=>{ readKas(); d.who="other"; drawKas(); setTimeout(()=>{ const o=$("#kO"); if(o) o.focus(); },30); }; pw.appendChild(ob);
   if(!inn){ const cp=m.querySelector("#kCat");
-    famCats().forEach(k=>{ const b=document.createElement("button"); b.type="button"; b.textContent=k; b.className=d.cat===k?"on":"";
+    (isFamOwner()?famCats():relCats()).forEach(k=>{ const b=document.createElement("button"); b.type="button"; b.textContent=k; b.className=d.cat===k?"on":"";
       b.onclick=()=>{ readKas(); d.cat=k; drawKas(); }; cp.appendChild(b); }); }
   const ok=document.createElement("button"); ok.className="btn"; ok.textContent="Записать"; ok.onclick=commitKas; m.appendChild(ok);
   m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
@@ -4869,9 +4888,10 @@ function viewSumsMember(){
   cats.forEach(([k,v])=>{ const pct=exp?Math.round(v/exp*100):0;
     b1.insertAdjacentHTML("beforeend",'<div class="stat"><div class="stat-top"><div class="stat-name">'+escapeHtml(k)+'</div><div class="stat-val">'+fmt(v)+' <span style="color:var(--ink-faint);font-weight:400">'+pct+'%</span></div></div><div class="bar"><i style="width:'+pct+'%;background:var(--rose)"></i></div></div>'); });
   box.appendChild(b1);
-  const sp=S.fam.spent;
+  const sp=isMember()?S.fam.spent:null;
   const b3=document.createElement("div"); b3.className="block";
-  if(!sp||sp.ym!==ym){ b3.innerHTML='<h2>Семья за месяц</h2><div class="hint" style="margin:0">Загружаю…</div>'; famSpentLoad(ym); }
+  if(!isMember()) b3.hidden=true;
+  else if(!sp||sp.ym!==ym){ b3.innerHTML='<h2>Семья за месяц</h2><div class="hint" style="margin:0">Загружаю…</div>'; famSpentLoad(ym); }
   else b3.innerHTML='<h2>Семья за месяц</h2>'+kv("Вся семья потратила",fmt(toBase(sp.uzs,"UZS")+toBase(sp.usd,"USD")))+'<div class="hint" style="margin:6px 0 0">Только общая сумма. Кто сколько потратил, видит главный.</div>';
   box.appendChild(b3);
   box.appendChild(chartBalanceBlock(ym));
