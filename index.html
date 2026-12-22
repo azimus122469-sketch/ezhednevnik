@@ -2258,7 +2258,7 @@ function viewSums(){
   const income=t.in, xin=t.gift+t.alloc;
   const famOut=rawMonth(ui.month).filter(e=>e.col==="fam").reduce((a,e)=>a+eBase(e),0);
   const famIn=rawMonth(ui.month).filter(e=>e.col==="famin").reduce((a,e)=>a+eBase(e),0);
-  const ofu=otherFuel(ui.month).reduce((a,x)=>a+toBase(fuelUZS(x.f),"UZS"),0);
+  const ofu=otherFuel(ui.month).reduce((a,x)=>a+toBase(fuelUZS(x.f),"UZS"),0), ct=carTotal(ui.month);
 
   const b1=document.createElement("div"); b1.className="block";
   b1.innerHTML="<h2>Куда ушли деньги</h2>";
@@ -2267,7 +2267,7 @@ function viewSums(){
     const val=t[c.id], pct=spent?Math.round(val/spent*100):0;
     const tops=topNotes(ui.month,c.id);
     let sub=tops.length?tops.map(x=>escapeHtml(x[0])+" "+fmtShort(x[1])).join(" · "):"без меток";
-    if(c.id==="auto"&&ofu>0) sub+=' · <span style="color:var(--ink)">ещё '+fmtShort(ofu)+' бензина оплатили другие</span>';
+    if(c.id==="auto"&&ct.extra>0) sub='<b style="color:var(--ink)">Всего на машину: '+fmt(ct.total)+'</b> (ещё '+fmtShort(ct.extra)+' — другие и касса) · '+sub;
     b1.innerHTML+='<div class="stat"><div class="stat-top">'+
       '<div class="stat-name">'+ico(c.id,c.color,16)+c.name+'</div>'+
       '<div class="stat-val">'+fmt(val)+' <span style="color:var(--ink-faint);font-weight:400">'+pct+'%</span></div>'+
@@ -3328,14 +3328,32 @@ function deleteFuel(){
   cacheSave(); closeModalRaw(); render(); flushThen(); toast("Заправка удалена");
 }
 
+/* общий расход на машину за месяц, откуда бы ни шли деньги. Каждая сумма берётся из одного места, без повторов:
+   мои записи «Машина» (в них и мои заправки), бензин, который оплатили другие, бензин из кассы бизнеса,
+   деньги, взятые из общей кассы семьи на «Машину». Всё в базовой валюте. */
+function carTotal(ym){
+  const s=fuelStats(ym+"-01",exLastDay(ym));
+  const mine=rawMonth(ym).filter(e=>e.col==="auto").reduce((a,e)=>a+eBase(e),0);
+  const other=toBase(s.other,"UZS"), biz=toBase(s.kassa,"UZS");
+  const fam=(isFamOwner()&&kasOk()) ? S.fam.kassa.filter(r=>r.kind==="out"&&r.cat==="Машина"&&String(r.date).slice(0,7)===ym).reduce((a,r)=>a+toBase(Number(r.amount),r.cur),0) : 0;
+  return {mine,other,biz,fam,extra:other+biz+fam,total:mine+other+biz+fam};
+}
 /* блок «Машина» на вкладке «Итоги» */
 function carBlock(ym){
   const from=ym+"-01", to=exLastDay(ym), s=fuelStats(from,to);
   const other=rawMonth(ym).filter(e=>e.col==="auto"&&!fuelByEntry(e.id)).reduce((a,e)=>a+(walletById(e.wallet).cur==="USD"?Number(e.amount)*(Number(S.settings.rate)||1):Number(e.amount)),0);
   const b=document.createElement("div"); b.className="block";
   const head=document.createElement("div"); head.className="chart-head";
-  head.innerHTML='<h2 style="display:flex;align-items:center;gap:8px">'+ico("auto","var(--red)",20)+'Машина</h2><div class="chart-delta" style="color:var(--ink)">'+(s.n?fmt(s.total,"UZS"):"")+'</div>';
+  const ct=carTotal(ym);
+  head.innerHTML='<h2 style="display:flex;align-items:center;gap:8px">'+ico("auto","var(--red)",20)+'Машина</h2><div class="chart-delta" style="color:var(--ink)">'+(ct.total?fmt(ct.total):"")+'</div>';
   b.appendChild(head);
+  b.insertAdjacentHTML("beforeend",'<div class="famk-l">Всего на машину за месяц</div><div class="famk-big" style="font-size:22px;margin-bottom:6px">'+fmt(ct.total)+'</div>'+
+    kv("Мои деньги (записи «Машина»)",fmt(ct.mine))+
+    (ct.other?kv("Оплатили другие (бензин)",fmt(ct.other)):"")+
+    (ct.biz?kv("Касса бизнеса (бензин)",fmt(ct.biz)):"")+
+    (ct.fam?kv("Из общей кассы семьи",fmt(ct.fam)):"")+
+    '<div class="hint" style="margin:6px 0 12px">Каждая сумма считается один раз. Заправку из общей кассы записывайте в кассе («Взял» → Машина), а не заправкой с плательщиком «Касса»: иначе она посчитается дважды.</div>'+
+    '<div class="field" style="margin:0 0 4px"><label>Топливо</label></div>');
   if(!s.n){
     b.insertAdjacentHTML("beforeend",'<div style="font-size:14px;color:var(--ink-soft);margin-bottom:10px">Заправок в этом месяце нет. Вноси сумму, литры и пробег — здесь появятся расход топлива и стоимость километра.</div>');
   }else{
