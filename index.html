@@ -817,7 +817,7 @@ async function pullAll(){
     S.settings = { starts:s.starts||{}, base:s.base_cur||"USD", rate:Number(s.rate)||12600,
       rateSource:s.rate_source||"cbu", notifyTime:s.notify_time||"21:00", checks:s.checks||{},
       payPct:Number(s.pay_pct)||10, payBase:s.pay_base||"all",
-      budgets:s.budgets||{}, aiModel:s.ai_model==="terra"?"terra":"luna", aiLimit:s.ai_daily_limit==null?1:Number(s.ai_daily_limit) };
+      budgets:s.budgets||{}, kassaW:Array.isArray(s.kassa_wallets)?s.kassa_wallets:null, aiModel:s.ai_model==="terra"?"terra":"luna", aiLimit:s.ai_daily_limit==null?1:Number(s.ai_daily_limit) };
   } else { await pushSettings(); }
   /* семья после настроек: участнику курс задаёт главный */
   try{ await famPull(); }catch(e){ if(e.status!==404) toast("Не загрузилась семья. Показаны сохранённые данные."); }
@@ -828,7 +828,7 @@ async function pushSettings(){
   await api("/rest/v1/settings",{ method:"POST",
     body:[{ user_id:session.user_id, starts:s.starts, base_cur:s.base, rate:s.rate,
             rate_source:s.rateSource, notify_time:s.notifyTime, checks:s.checks,
-            pay_pct:s.payPct||10, pay_base:s.payBase||"all", budgets:s.budgets||{},
+            pay_pct:s.payPct||10, pay_base:s.payBase||"all", budgets:s.budgets||{}, kassa_wallets:Array.isArray(s.kassaW)?s.kassaW:null,
             start_amount:0, start_cur:"USD" }],
     headers:{Prefer:"resolution=merge-duplicates,return=minimal"} });
 }
@@ -2379,6 +2379,7 @@ function viewSettings(){
     box.appendChild(b1);
   }
 
+  if(famOk()) box.appendChild(kasSetBlock());
   if(isMember()) box.appendChild(famMemberBlock());
   const b2=document.createElement("div"); b2.className="block";
   if(isMember()) b2.hidden=true;
@@ -2748,6 +2749,7 @@ function drawModal(){
       ?"Заработок: входит в прибыль и в «Плачу себе»."
       :(draft.col==="gift"?"Подарок пополняет кошелёк, но в прибыль и «Плачу себе» не входит."
         :"Деньги, которые вам дали на что-то (родители, партнёр). Кошелёк пополняют, в прибыль не входят."))+'</div>');
+    if(isMember()) ik.insertAdjacentHTML("beforeend",'<div class="hint" style="color:var(--ink)"><b>Деньги от своих</b> (муж, мама) приходом не пишите: их записывает тот, кто отдал, кнопкой «Передать» — у вас они появятся сами.</div>');
   }
   const wp=m.querySelector("#wpick");
   WALLETS.forEach(w=>{
@@ -2881,6 +2883,10 @@ function commit(isZero){
   const cat = isInc(col)||isZero ? "" : (draft.cat||"");
   if(!draft.wallet){ toast(isInc(col)?"Выберите, куда пришли деньги":"Выберите, откуда деньги"); return; }
   const w=walletById(draft.wallet);
+  const dupKey=[col,amount,w.cur,draft.date].join("|");
+  if(!isZero&&draft.dupOk!==dupKey){ const dup=relDupIncome(Object.assign({},draft,{col}),amount,w.cur);
+    if(dup){ const who=famMember(dup.peer)||{name:"родных"};
+      draft.dupOk=dupKey; toast("Эти деньги уже пришли от "+who.name+" передачей. Если это другие деньги — нажмите «Записать» ещё раз"); return; } }
   const now=nowISO();
   const rv=cNum(draft.rate), prev=draft.id?(S.entries.find(x=>x.id===draft.id)||{}).book_rate:null;
   const bookRate = rv>0 ? rv : (prev>0 ? prev : S.settings.rate);
@@ -3329,14 +3335,12 @@ function deleteFuel(){
 }
 
 /* общий расход на машину за месяц, откуда бы ни шли деньги. Каждая сумма берётся из одного места, без повторов:
-   мои записи «Машина» (в них и мои заправки), бензин, который оплатили другие, бензин из кассы бизнеса,
-   деньги, взятые из общей кассы семьи на «Машину». Всё в базовой валюте. */
+   мои записи «Машина» (в них и мои заправки), бензин, который оплатили другие, бензин из кассы бизнеса. Всё в базовой валюте. */
 function carTotal(ym){
   const s=fuelStats(ym+"-01",exLastDay(ym));
   const mine=rawMonth(ym).filter(e=>e.col==="auto").reduce((a,e)=>a+eBase(e),0);
   const other=toBase(s.other,"UZS"), biz=toBase(s.kassa,"UZS");
-  const fam=(isFamOwner()&&kasOk()) ? S.fam.kassa.filter(r=>r.kind==="out"&&r.cat==="Машина"&&String(r.date).slice(0,7)===ym).reduce((a,r)=>a+toBase(Number(r.amount),r.cur),0) : 0;
-  return {mine,other,biz,fam,extra:other+biz+fam,total:mine+other+biz+fam};
+  return {mine,other,biz,extra:other+biz,total:mine+other+biz};
 }
 /* блок «Машина» на вкладке «Итоги» */
 function carBlock(ym){
@@ -3351,8 +3355,7 @@ function carBlock(ym){
     kv("Мои деньги (записи «Машина»)",fmt(ct.mine))+
     (ct.other?kv("Оплатили другие (бензин)",fmt(ct.other)):"")+
     (ct.biz?kv("Касса бизнеса (бензин)",fmt(ct.biz)):"")+
-    (ct.fam?kv("Из общей кассы семьи",fmt(ct.fam)):"")+
-    '<div class="hint" style="margin:6px 0 12px">Каждая сумма считается один раз. Заправку из общей кассы записывайте в кассе («Взял» → Машина), а не заправкой с плательщиком «Касса»: иначе она посчитается дважды.</div>'+
+    '<div class="hint" style="margin:6px 0 12px">Каждая сумма считается один раз.</div>'+
     '<div class="field" style="margin:0 0 4px"><label>Топливо</label></div>');
   if(!s.n){
     b.insertAdjacentHTML("beforeend",'<div style="font-size:14px;color:var(--ink-soft);margin-bottom:10px">Заправок в этом месяце нет. Вноси сумму, литры и пробег — здесь появятся расход топлива и стоимость километра.</div>');
@@ -4299,7 +4302,7 @@ function famNorm(f){
   if(!f||typeof f!=="object") return null;
   if(f.pending&&!f.family) return {pending:f.pending};
   const ok=f.family&&Array.isArray(f.members)&&Array.isArray(f.entries)&&f.members.every(m=>m&&(m.role==="owner"||m.role==="member"));
-  return ok ? Object.assign({invites:[],spent:null,kassa:null},f) : null;
+  return ok ? Object.assign({invites:[],spent:null,bal:null},f) : null;
 }
 function famMe(){ return famOk() ? S.fam.members.find(m=>m.user_id===myUid())||null : null; }
 function famRole(){ const m=famMe(); return m?m.role:null; }
@@ -4333,10 +4336,10 @@ async function famPull(){
   const f=fs[0];
   const ms=await api("/rest/v1/family_members?select=*&order=joined_at.asc");
   const fam={ family:{id:f.id,name:f.name,owner_id:f.owner_id,cats:Array.isArray(f.cats)&&f.cats.length?f.cats:FAM_CATS_DEF},
-              members:ms||[], entries:[], invites:[], spent:null, kassa:null };
+              members:ms||[], entries:[], invites:[], spent:null, bal:null };
   const prev=S.fam; S.fam=fam;
-  try{ fam.kassa=(await api("/rest/v1/family_kassa?select=*&order=date.desc,created_at.desc&limit=3000"))||[]; }
-  catch(e){ fam.kassa=prev&&Array.isArray(prev.kassa)&&prev.family&&prev.family.id===f.id ? prev.kassa : null; }
+  try{ fam.bal=(await famRpc("family_balances",{}))||[]; }
+  catch(e){ fam.bal=prev&&Array.isArray(prev.bal)&&prev.family&&prev.family.id===f.id ? prev.bal : null; }
   if(isFamOwner()){
     const ids=famOthers().map(m=>m.user_id);
     if(ids.length){
@@ -4465,207 +4468,76 @@ function openXferEntry(e){
   $("#scrim").hidden=false;
 }
 /* ---- общая касса семьи ----
-   Одна касса на всю семью: кто сколько положил, кто сколько взял и на что ушло. Видят и записывают все члены семьи,
-   пересчитывает главный. С личными тетрадями касса не связана: личные записи и кошельки от неё не меняются. */
+   Касса — это сумма остатков, которые каждый член семьи сам решил показывать (переключатели на кошельках).
+   Итог и остаток каждого видят все в семье, чужие записи — нет (их видит только главный, как и раньше).
+   Передача денег внутри семьи у одного уменьшает остаток, у другого увеличивает — итог кассы не меняется,
+   поэтому «призрачных» денег от передач не бывает. По умолчанию у родных в кассе все кошельки, у главного — ни одного. */
 let kdraft=null;
-const kasOk=()=> famOk()&&Array.isArray(S.fam.kassa);
-const kasSign=r=> r.kind==="out"?-1:1;
-function kasSum(rows){ const o={UZS:0,USD:0}; rows.forEach(r=>{ o[r.cur]=(o[r.cur]||0)+kasSign(r)*Number(r.amount); }); return o; }
-function kasTxt(o,plus){
-  const p=[]; if(Math.round(o.UZS)) p.push((plus&&o.UZS>0?"+":"")+fmt(o.UZS,"UZS")); if(Math.round(o.USD*100)) p.push((plus&&o.USD>0?"+":"")+fmt(o.USD,"USD"));
-  return p.length?p.join(" и "):"0 сум";
+const WALL_IDS=()=>WALLETS.map(w=>w.id);
+/* какие мои кошельки в кассе: свой выбор или выбор по умолчанию */
+function kasMine(){ const k=S.settings.kassaW; return Array.isArray(k) ? k.filter(id=>WALL_IDS().includes(id)) : (isFamOwner()?[]:WALL_IDS()); }
+const kasOk=()=> famOk()&&Array.isArray(S.fam.bal);
+function kasAdd(o,cur,v){ o[cur]=(o[cur]||0)+v; return o; }
+function kasTxt(o){ const p=[]; if(Math.round(o.UZS||0)) p.push(fmt(o.UZS,"UZS")); if(Math.round((o.USD||0)*100)) p.push(fmt(o.USD,"USD")); return p.length?p.join(" и "):"0"; }
+const kasBase=o=> toBase(o.UZS||0,"UZS")+toBase(o.USD||0,"USD");
+/* остатки по людям: свои — из своей тетради (свежее сервера), чужие — с сервера */
+function kasPeople(){
+  const me=myUid(), mine=kasMine(), by={};
+  S.fam.members.forEach(m=>{ by[m.user_id]={m,o:{UZS:0,USD:0},w:[]}; });
+  (S.fam.bal||[]).forEach(r=>{ if(r.user_id===me||!by[r.user_id]) return; const w=walletById(r.wallet);
+    kasAdd(by[r.user_id].o,w.cur,Number(r.balance)||0); by[r.user_id].w.push(w.id); });
+  if(by[me]) mine.forEach(id=>{ const w=walletById(id); kasAdd(by[me].o,w.cur,walletBalance(id)); by[me].w.push(id); });
+  return S.fam.members.map(m=>by[m.user_id]);
 }
-function kasShort(o){ const p=[]; if(Math.round(o.UZS)) p.push(fmtShortCur(o.UZS,"UZS")); if(Math.round(o.USD*100)) p.push(fmtShortCur(o.USD,"USD")); return p.join(" + ")||"0"; }
-const kasBase=o=> toBase(o.UZS,"UZS")+toBase(o.USD,"USD");
-function kasWho(r){ const m=r.who_user?famMember(r.who_user):null; return m?{m,name:m.name}:{m:null,name:r.who_name||(r.kind==="fix"?"Пересчёт":"—")}; }
-function kasAv(r,size){ const w=kasWho(r); return famAv(w.m||{name:w.name,color:"#8A8F98"},size); }
-function kasFem(n){ n=String(n||"").trim(); return /а$|я$/.test(n)&&!/^(Илья|Никита|Саша|Миша|Коля)$/.test(n); }
-function kasLine(r){
-  const w=kasWho(r), extra=[r.kind==="out"?r.cat:"",r.note].filter(Boolean).map(escapeHtml).join(" · ");
-  if(r.kind==="fix") return "Пересчёт кассы"+(r.note&&r.note!=="Пересчёт кассы"&&r.note!=="Пересчитали кассу"?" · "+escapeHtml(r.note):"");
-  const verb = w.m ? (r.kind==="in"?(kasFem(w.name)?"положила":"положил"):(kasFem(w.name)?"взяла":"взял")) : (r.kind==="in"?"в кассу":"из кассы");
-  return escapeHtml(w.name)+" "+verb+(extra?" · "+extra:"");
-}
-async function kasPull(){
-  if(!famOk()) return;
-  S.fam.kassa=(await api("/rest/v1/family_kassa?select=*&order=date.desc,created_at.desc&limit=3000"))||[];
-  cacheSave();
-}
-function kasRowsMonth(ym){ return S.fam.kassa.filter(r=>String(r.date).slice(0,7)===ym); }
-function kasGroup(rows){
-  const g={}; rows.forEach(r=>{ const w=kasWho(r), k=r.who_user||("n:"+w.name);
-    const x=g[k]||(g[k]={r,name:w.name,o:{UZS:0,USD:0},notes:{}}); x.o[r.cur]+=Number(r.amount);
-    if(r.note) x.notes[r.note.toLowerCase()]=r.note; });
-  return Object.values(g).sort((a,b)=>kasBase(b.o)-kasBase(a.o));
-}
-function kasHeadBlock(){
-  const K=S.fam.kassa, bal=kasSum(K), b=document.createElement("div"); b.className="block kas";
-  const neg=c=> bal[c]<0?' class="neg"':"";
-  let big='<div'+neg("UZS")+'>'+fmt(bal.UZS,"UZS")+'</div>'; if(Math.round(bal.USD*100)) big+='<div'+neg("USD")+'>'+fmt(bal.USD,"USD")+'</div>';
+async function kasPull(){ if(!famOk()) return; try{ S.fam.bal=(await famRpc("family_balances",{}))||[]; cacheSave(); }catch(e){} }
+function kasBlocks(){
+  const b=document.createElement("div"); b.className="block kas";
+  if(!kasOk()){ b.innerHTML='<h2>Общая касса</h2><div class="hint" style="margin:0">Касса загружается. Если не появилась — нужна связь с интернетом.</div>'; return [b]; }
+  const P=kasPeople(), tot={UZS:0,USD:0}; P.forEach(x=>{ tot.UZS+=x.o.UZS; tot.USD+=x.o.USD; });
+  const neg=v=>v<0?' class="neg"':"";
+  let big='<div'+neg(tot.UZS)+'>'+fmt(tot.UZS,"UZS")+'</div>'; if(Math.round(tot.USD*100)) big+='<div'+neg(tot.USD)+'>'+fmt(tot.USD,"USD")+'</div>';
   b.innerHTML='<div class="famtop"><b>Общая касса</b><span class="favs">'+S.fam.members.map(m=>famAv(m,24)).join("")+'</span></div>'+
-    '<div class="famk-l">Сейчас в кассе</div><div class="kas-big">'+big+'</div>'+
-    (Math.round(bal.USD*100)&&Math.round(bal.UZS)?'<div class="famk-l">Всего ≈ '+fmt(kasBase(bal))+' по курсу '+Math.round(S.settings.rate).toLocaleString("ru-RU").replace(/\u00A0/g," ")+' сум за $1</div>':"")+
-    (!K.length?'<div class="hint" style="margin:8px 0 0">'+(isFamOwner()?"Касса пока пустая. Начните с пересчёта: сколько денег в ней сейчас.":"Касса пока пустая. Положите деньги или дождитесь, когда главный её пересчитает.")+'</div>':"");
-  const row=document.createElement("div"); row.className="kas-btns";
-  const a=document.createElement("button"); a.className="btn"; a.textContent="+ Положил"; a.onclick=()=>openKas("in");
-  const t=document.createElement("button"); t.className="btn ghost"; t.textContent="− Взял"; t.onclick=()=>openKas("out");
-  row.append(a,t); b.appendChild(row);
-  if(isFamOwner()){ const f=document.createElement("button"); f.className="btn ghost"; f.style.marginTop="8px"; f.textContent="Пересчитать кассу"; f.onclick=openKasFix; b.appendChild(f); }
+    '<div class="famk-l">Сейчас у семьи</div><div class="kas-big">'+big+'</div>'+
+    (Math.round(tot.USD*100)&&Math.round(tot.UZS)?'<div class="famk-l">Всего ≈ '+fmt(kasBase(tot))+'</div>':"")+
+    '<div class="field" style="margin:14px 0 4px"><label>У кого сколько</label></div>';
+  P.forEach(x=>{ const me=x.m.user_id===myUid();
+    b.insertAdjacentHTML("beforeend",'<div class="fmem">'+famAv(x.m,22)+'<div class="fnm">'+escapeHtml(x.m.name)+(me?" (вы)":"")+
+      '<div class="kx">'+(x.w.length?x.w.map(id=>walletById(id).short).join(", "):"не показывает остаток")+'</div></div><b>'+(x.w.length?kasTxt(x.o):"—")+'</b></div>'); });
+  const set=document.createElement("button"); set.className="btn ghost"; set.style.marginTop="12px"; set.textContent="Мои кошельки в кассе"; set.onclick=openKasSet;
+  b.appendChild(set);
+  b.insertAdjacentHTML("beforeend",'<div class="hint" style="margin:10px 0 0">Здесь только остатки, чужие записи не видны. Деньги, переданные своим через «Передать», итог не меняют.</div>');
+  return [b];
+}
+/* выбор своих кошельков для кассы */
+function openKasSet(){
+  const m=$("#modal"); kdraft={w:kasMine()};
+  const draw=()=>{
+    m.innerHTML='<button class="mclose" id="mClose" aria-label="Закрыть">×</button><h3>Мои кошельки в кассе</h3>'+
+      '<div class="hint" style="margin-top:0">Остаток отмеченных кошельков увидит вся семья. Записи не видны никому, кроме главного.</div><div class="picker two-col" id="ksW"></div>';
+    const pw=m.querySelector("#ksW");
+    WALLETS.forEach(w=>{ const on=kdraft.w.includes(w.id), x=document.createElement("button"); x.className="pick"+(on?" on":"");
+      x.innerHTML=ico(walletIcon(w),"var(--ink-soft)",20)+w.short+'<span style="font-size:12px;color:var(--ink-faint)">'+(on?"в кассе":"скрыт")+'</span>';
+      x.onclick=()=>{ kdraft.w=on?kdraft.w.filter(i=>i!==w.id):kdraft.w.concat(w.id); draw(); }; pw.appendChild(x); });
+    const ok=document.createElement("button"); ok.className="btn"; ok.style.marginTop="14px"; ok.textContent="Сохранить";
+    ok.onclick=async()=>{ S.settings.kassaW=WALL_IDS().filter(id=>kdraft.w.includes(id)); cacheSave(); enqueue({kind:"settings"});
+      closeModalRaw(); toast("Сохранено"); render(); try{ await flushQueue(); await kasPull(); render(); }catch(e){} };
+    m.appendChild(ok);
+    m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
+    $("#scrim").hidden=false;
+  };
+  draw();
+}
+/* блок в «Ещё» */
+function kasSetBlock(){
+  const b=document.createElement("div"); b.className="block";
+  b.innerHTML='<h2>Общая касса</h2><div style="font-size:14px;line-height:1.5;margin-bottom:10px">В кассе: <b>'+(kasMine().length?kasMine().map(id=>walletById(id).short).join(", "):"ничего")+'</b>. Остаток этих кошельков видит вся семья.</div>';
+  const x=document.createElement("button"); x.className="btn ghost"; x.textContent="Выбрать кошельки"; x.onclick=openKasSet; b.appendChild(x);
   return b;
 }
-function kasMonthBlocks(ym){
-  const out=[], rows=kasRowsMonth(ym), mname=MONTHS[+ym.slice(5)-1].toLowerCase(), cur=ym===todayISO().slice(0,7);
-  const before=kasSum(S.fam.kassa.filter(r=>String(r.date)<ym+"-01")), after=kasSum(S.fam.kassa.filter(r=>String(r.date).slice(0,7)<=ym));
-  const ins=rows.filter(r=>r.kind==="in"), outs=rows.filter(r=>r.kind==="out"), fixes=rows.filter(r=>r.kind==="fix");
-  const sIn=kasSum(ins), sOut0=kasSum(outs), sOut={UZS:-sOut0.UZS,USD:-sOut0.USD}, sFix=kasSum(fixes);
-  const m=document.createElement("div"); m.className="block";
-  m.innerHTML='<h2>Касса за '+mname+'</h2>'+kv("Было на 1 "+MONTHS_GEN[+ym.slice(5)-1],kasTxt(before))+kv("Положили",ins.length?kasTxt(sIn,true):"—")+
-    kv("Взяли",outs.length?kasTxt(sOut0):"—")+(fixes.length?kv("Пересчёт",kasTxt(sFix,true)):"")+kv(cur?"Сейчас":"На конец месяца",kasTxt(after));
-  out.push(m);
-  // кто сколько положил
-  const p=document.createElement("div"); p.className="block"; p.innerHTML="<h2>Кто сколько положил</h2>";
-  const gi=kasGroup(ins), ti=kasBase(sIn);
-  if(!gi.length) p.insertAdjacentHTML("beforeend",'<div class="hint" style="margin:0">В этом месяце в кассу ещё ничего не клали.</div>');
-  gi.forEach(x=>{ const pct=ti?Math.round(kasBase(x.o)/ti*100):0, col=(kasWho(x.r).m||{color:"#8A8F98"}).color;
-    p.insertAdjacentHTML("beforeend",'<div class="stat"><div class="stat-top"><div class="stat-name">'+kasAv(x.r,20)+' '+escapeHtml(x.name)+'</div><div class="stat-val">'+kasTxt(x.o)+
-      ' <span style="color:var(--ink-faint);font-weight:400">'+pct+'%</span></div></div><div class="bar"><i style="width:'+pct+'%;background:'+col+'"></i></div>'+
-      (Object.keys(x.notes).length?'<div class="stat-sub">'+Object.values(x.notes).slice(0,4).map(escapeHtml).join(" · ")+'</div>':"")+'</div>'); });
-  out.push(p);
-  // на что ушло
-  const c=document.createElement("div"); c.className="block"; c.innerHTML="<h2>На что ушло</h2>";
-  const C={}; outs.forEach(r=>{ const k=r.cat||"Другое", x=C[k]||(C[k]={o:{UZS:0,USD:0},by:{}}); x.o[r.cur]+=Number(r.amount);
-    const w=kasWho(r), wk=r.who_user||("n:"+w.name), y=x.by[wk]||(x.by[wk]={name:w.name,color:(w.m||{color:"#8A8F98"}).color,o:{UZS:0,USD:0}}); y.o[r.cur]+=Number(r.amount); });
-  const cats=Object.entries(C).sort((a,b)=>kasBase(b[1].o)-kasBase(a[1].o)), to=kasBase(sOut);
-  if(!cats.length) c.insertAdjacentHTML("beforeend",'<div class="hint" style="margin:0">В этом месяце из кассы ещё ничего не брали.</div>');
-  cats.forEach(([k,x])=>{ const v=kasBase(x.o), pct=to?Math.round(v/to*100):0, by=Object.values(x.by).sort((a,b)=>kasBase(b.o)-kasBase(a.o));
-    const seg=by.map(y=>'<i style="width:'+(v?kasBase(y.o)/v*100:0)+'%;background:'+y.color+'"></i>').join("");
-    c.insertAdjacentHTML("beforeend",'<div class="stat"><div class="stat-top"><div class="stat-name">'+escapeHtml(k)+'</div><div class="stat-val">'+kasTxt(x.o)+
-      ' <span style="color:var(--ink-faint);font-weight:400">'+pct+'%</span></div></div><div class="bar fambar">'+seg+'</div><div class="stat-sub">брали: '+by.map(y=>escapeHtml(y.name)+" "+kasShort(y.o)).join(" · ")+'</div></div>'); });
-  if(outs.length){
-    const gw=kasGroup(outs);
-    c.insertAdjacentHTML("beforeend",'<div class="field" style="margin:14px 0 4px"><label>Кто сколько взял</label></div>');
-    gw.forEach(x=>c.insertAdjacentHTML("beforeend",'<div class="fmem">'+kasAv(x.r,20)+'<div class="fnm">'+escapeHtml(x.name)+'</div><b>'+kasTxt(x.o)+'</b></div>'));
-  }
-  out.push(c);
-  // движение
-  const l=document.createElement("div"); l.className="block"; l.innerHTML="<h2>Все записи кассы за "+mname+"</h2>";
-  if(!rows.length) l.insertAdjacentHTML("beforeend",'<div class="hint" style="margin:0">Записей за этот месяц нет.</div>');
-  rows.forEach(r=>{
-    const by=r.created_by&&r.created_by!==r.who_user?famMember(r.created_by):null;
-    const d=document.createElement("div"); d.className="kasrow"; d.tabIndex=0;
-    const sign=kasSign(r)*Number(r.amount), clr=r.kind==="in"?"var(--green)":r.kind==="out"?"var(--ink)":"var(--blue)";
-    d.innerHTML='<div class="kd">'+String(r.date).slice(8,10)+"."+String(r.date).slice(5,7)+'</div>'+kasAv(r,26)+
-      '<div class="km"><div class="ka" style="color:'+clr+'">'+(sign>0?"+ ":"− ")+fmt(Math.abs(sign),r.cur)+'</div><div class="kn">'+kasLine(r)+'</div>'+
-      (by?'<div class="kx">записал'+(kasFem(by.name)?"а":"")+' '+escapeHtml(by.name)+'</div>':"")+'</div>';
-    d.onclick=()=>kasOpen(r); l.appendChild(d); });
-  if(rows.length){ const xl=document.createElement("button"); xl.className="btn ghost"; xl.style.marginTop="12px"; xl.textContent="Касса за "+mname+" в Excel"; xl.onclick=()=>kasXlsx(ym); l.appendChild(xl); }
-  out.push(l);
-  return out;
-}
-function kasBlocks(ym){
-  if(!kasOk()){ const b=document.createElement("div"); b.className="block"; b.innerHTML='<h2>Общая касса</h2><div class="hint" style="margin:0">Касса загружается. Если не появилась — нужна связь с интернетом.</div>'; return [b]; }
-  return [kasHeadBlock()].concat(kasMonthBlocks(ym));
-}
-/* ---- записать в кассу ---- */
-function openKas(kind){
-  kdraft={kind,amount:"",cur:"UZS",who:myUid(),other:"",cat:"",note:"",date:todayISO()}; drawKas();
-}
-function readKas(){ const m=$("#modal"); if(!m.querySelector("#kA")) return;
-  kdraft.amount=m.querySelector("#kA").value; kdraft.note=m.querySelector("#kN").value; kdraft.date=m.querySelector("#kD").value||todayISO();
-  const o=m.querySelector("#kO"); if(o) kdraft.other=o.value; }
-function drawKas(){
-  const m=$("#modal"), d=kdraft, inn=d.kind==="in";
-  m.innerHTML='<button class="mclose" id="mClose" aria-label="Закрыть">×</button><h3>'+(inn?"Положить в кассу":"Взять из кассы")+'</h3>'+
-    '<div class="two"><div class="field"><label for="kA">Сумма</label><input id="kA" inputmode="decimal" placeholder="'+(d.cur==="USD"?"100":"500 000")+'" value="'+escapeHtml(d.amount)+'"></div>'+
-    '<div class="field"><label for="kD">Дата</label><input id="kD" type="date" value="'+escapeHtml(d.date)+'"></div></div>'+
-    '<div class="field"><label>Валюта</label><div class="bseg" id="kC"></div></div>'+
-    '<div class="field"><label>'+(inn?"Кто положил":"Кто взял")+'</label><div class="picker two-col" id="kW"></div>'+
-    (d.who==="other"?'<input id="kO" style="margin-top:8px" placeholder="'+(inn?"например: Пенсия, Аренда":"например: Мастер, Соседи")+'" value="'+escapeHtml(d.other)+'">':"")+'</div>'+
-    (inn?"":'<div class="field"><label>На что</label><div class="catpick" id="kCat"></div></div>')+
-    '<div class="field"><label for="kN">Заметка</label><input id="kN" placeholder="'+(inn?"зарплата, пенсия":"базар, свет и газ")+'" value="'+escapeHtml(d.note)+'"></div>'+
-    '<div class="hint">Запись увидит вся семья. Личные тетради и кошельки от неё не меняются.</div>';
-  const cs=m.querySelector("#kC");
-  [["UZS","Сум"],["USD","Доллар $"]].forEach(([k,t])=>{ const b=document.createElement("button"); b.type="button"; b.textContent=t; b.className=d.cur===k?"on":"";
-    b.onclick=()=>{ readKas(); d.cur=k; drawKas(); }; cs.appendChild(b); });
-  const pw=m.querySelector("#kW");
-  S.fam.members.forEach(p=>{ const b=document.createElement("button"); b.className="pick"+(d.who===p.user_id?" on":""); b.innerHTML=famAv(p,20)+" "+escapeHtml(p.name)+(p.user_id===myUid()?" (я)":"");
-    b.onclick=()=>{ readKas(); d.who=p.user_id; drawKas(); }; pw.appendChild(b); });
-  const ob=document.createElement("button"); ob.className="pick"+(d.who==="other"?" on":""); ob.textContent=inn?"Другой источник":"Другое";
-  ob.onclick=()=>{ readKas(); d.who="other"; drawKas(); setTimeout(()=>{ const o=$("#kO"); if(o) o.focus(); },30); }; pw.appendChild(ob);
-  if(!inn){ const cp=m.querySelector("#kCat");
-    (isFamOwner()?famCats():relCats()).forEach(k=>{ const b=document.createElement("button"); b.type="button"; b.textContent=k; b.className=d.cat===k?"on":"";
-      b.onclick=()=>{ readKas(); d.cat=k; drawKas(); }; cp.appendChild(b); }); }
-  const ok=document.createElement("button"); ok.className="btn"; ok.textContent="Записать"; ok.onclick=commitKas; m.appendChild(ok);
-  m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
-  $("#scrim").hidden=false;
-}
-async function commitKas(){
-  readKas(); const d=kdraft, p=parseAmount(d.amount);
-  if(!p||!(p.amount>0)){ toast("Впишите сумму"); return; }
-  if(p.cur) d.cur=p.cur;
-  if(d.who==="other"&&!d.other.trim()){ toast(d.kind==="in"?"Впишите, откуда деньги":"Впишите, кто взял"); return; }
-  if(d.kind==="out"&&!d.cat){ toast("Выберите, на что ушли деньги"); return; }
-  const btn=$("#modal .btn"); if(btn) btn.disabled=true;
-  try{
-    await famRpc("family_kassa_add",{p_kind:d.kind,p_amount:p.amount,p_cur:d.cur,p_date:d.date,p_who_user:d.who==="other"?null:d.who,
-      p_who_name:d.who==="other"?d.other.trim():"",p_cat:d.kind==="out"?d.cat:"",p_note:d.note.trim()});
-    closeModalRaw(); ui.month=d.date.slice(0,7); await kasPull(); toast(d.kind==="in"?"Записано: положили в кассу":"Записано: взяли из кассы"); render();
-  }catch(e){ toast(e.message||"Не получилось: нужна связь с интернетом"); if(btn) btn.disabled=false; }
-}
-/* ---- пересчёт (только главный): касса становится равной тому, что в ней на самом деле ---- */
-function openKasFix(){
-  const bal=kasSum(S.fam.kassa), m=$("#modal"), num=(v,c)=>c==="USD"?String(Math.round(v*100)/100):String(Math.round(v));
-  kdraft={kind:"fix"};
-  m.innerHTML='<button class="mclose" id="mClose" aria-label="Закрыть">×</button><h3>Пересчитать кассу</h3>'+
-    '<div class="hint" style="margin-top:0">Посчитайте деньги в кассе и впишите, сколько там на самом деле. Разница запишется как «Пересчёт», и остаток станет верным.</div>'+
-    '<div class="two"><div class="field"><label for="fxU">Сумов в кассе</label><input id="fxU" inputmode="decimal" value="'+num(bal.UZS,"UZS")+'"></div>'+
-    '<div class="field"><label for="fxD">Долларов в кассе</label><input id="fxD" inputmode="decimal" value="'+num(bal.USD,"USD")+'"></div></div>'+
-    '<div class="field"><label for="fxN">Заметка</label><input id="fxN" placeholder="например: посчитали вместе с Мадиной"></div>';
-  const ok=document.createElement("button"); ok.className="btn"; ok.textContent="Сохранить пересчёт";
-  ok.onclick=async()=>{
-    const want={UZS:$("#fxU").value,USD:$("#fxD").value}, note=$("#fxN").value.trim()||"Пересчёт кассы", jobs=[];
-    for(const c of ["UZS","USD"]){ const raw=String(want[c]).trim(); if(raw==="") continue; const p=parseAmount(raw);
-      if(!p||!(p.amount>=0)){ toast("Не понял сумму: "+raw); return; }
-      const diff=c==="USD"?Math.round((p.amount-bal[c])*100)/100:Math.round(p.amount-bal[c]); if(diff) jobs.push({c,diff}); }
-    if(!jobs.length){ toast("Всё сходится, пересчёт не нужен"); closeModalRaw(); render(); return; }
-    ok.disabled=true;
-    try{ for(const j of jobs) await famRpc("family_kassa_add",{p_kind:"fix",p_amount:j.diff,p_cur:j.c,p_date:todayISO(),p_who_user:null,p_who_name:"",p_cat:"",p_note:note});
-      closeModalRaw(); ui.month=todayISO().slice(0,7); await kasPull(); toast("Касса пересчитана"); render(); }
-    catch(e){ toast(e.message||"Нужна связь с интернетом"); ok.disabled=false; }
-  };
-  m.appendChild(ok);
-  m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
-  $("#scrim").hidden=false;
-}
-/* ---- одна запись кассы ---- */
-function kasOpen(r){
-  const m=$("#modal"), by=famMember(r.created_by), sign=kasSign(r)*Number(r.amount);
-  const can=r.created_by===myUid()||isFamOwner();
-  m.innerHTML='<button class="mclose" id="mClose">×</button><h3>'+(r.kind==="in"?"Положили в кассу":r.kind==="out"?"Взяли из кассы":"Пересчёт кассы")+'</h3>'+
-    '<div style="font-size:15px;line-height:1.6;margin-bottom:12px"><b>'+(sign>0?"+ ":"− ")+fmt(Math.abs(sign),r.cur)+'</b> · '+dmy(r.date+"T00:00:00")+'<br>'+kasLine(r)+
-    (by?'<br><span style="color:var(--ink-faint);font-size:13px">Записал'+(kasFem(by.name)?"а":"")+' '+escapeHtml(by.name)+' · '+dmy(r.created_at)+' '+hhmm(r.created_at)+'</span>':"")+'</div>'+
-    '<div class="hint">'+(can?"Исправить запись нельзя: удалите её и внесите заново.":"Удалить запись может тот, кто её внёс, или главный.")+'</div>';
-  if(can){ const del=document.createElement("button"); del.className="btn danger"; del.textContent="Удалить запись"; let armed=false;
-    del.onclick=async()=>{ if(!armed){ armed=true; del.textContent="Нажмите ещё раз: удалить"; return; }
-      try{ await famRpc("family_kassa_delete",{p_id:r.id}); closeModalRaw(); await kasPull(); toast("Запись удалена"); render(); }catch(e){ toast(e.message||"Нужна связь с интернетом"); } };
-    m.appendChild(del); }
-  m.querySelector("#mClose").onclick=()=>{ closeModalRaw(); render(); };
-  $("#scrim").hidden=false;
-}
-function kasXlsx(ym){
-  const rows=kasRowsMonth(ym).slice().reverse(), mn=MONTHS[+ym.slice(5)-1]+" "+ym.slice(0,4);
-  const before=kasSum(S.fam.kassa.filter(r=>String(r.date)<ym+"-01")), after=kasSum(S.fam.kassa.filter(r=>String(r.date).slice(0,7)<=ym));
-  const R=[[{v:"Общая касса «"+S.fam.family.name+"» · "+mn,s:"title"}],
-    [{v:"Было на 1-е: "+kasTxt(before)+" · стало: "+kasTxt(after),s:"hint"}],[],
-    {ht:30,cells:["Дата","Кто","Что","На что","Сумма","Валюта","Заметка","Записал"].map(h=>({v:h,s:"hdr"}))}];
-  rows.forEach(r=>{ const w=kasWho(r), by=famMember(r.created_by)||{name:""};
-    R.push([{v:xlSerial(String(r.date)),s:"tdate"},{v:w.name,s:"td"},{v:r.kind==="in"?"Положил":r.kind==="out"?"Взял":"Пересчёт",s:"td"},{v:r.cat||"",s:"td"},
-      {v:kasSign(r)*Number(r.amount),s:r.cur==="USD"?"tsdec":"tsint"},{v:r.cur==="USD"?"$":"сум",s:"td"},{v:r.note||"",s:"td"},{v:by.name,s:"td"}]); });
-  const bytes=xlsxBuild([{name:"Касса",rows:R,widths:[12,16,12,16,15,8,30,14],freeze:4,autoFilter:"A4:H"+R.length}]);
-  const blob=new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
-  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="Ezhednevnik_kassa_"+ym+".xlsx";
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
-  toast("Касса в Excel готова");
+/* у родных: приход, который уже пришёл как передача от своих, — второй раз не считать */
+function relDupIncome(d,amount,cur){
+  if(!isRelative()||!isInc(d.col)) return null;
+  return S.entries.find(e=>e.col==="famin"&&e.date===d.date&&walletById(e.wallet).cur===cur&&Math.abs(Number(e.amount)-amount)<0.005&&e.id!==d.id)||null;
 }
 
 /* ---- смета семьи ---- */
@@ -4713,9 +4585,9 @@ function famStartBlock(){
 function viewFamily(){
   const box=document.createElement("div");
   if(!famOk()){ box.appendChild(famStartBlock()); return box; }
-  if(!isFamOwner()){ kasBlocks(ui.month).forEach(x=>box.appendChild(x)); box.appendChild(famMemberBlock()); return box; }
+  if(!isFamOwner()){ kasBlocks().forEach(x=>box.appendChild(x)); box.appendChild(famMemberBlock()); return box; }
   famMarkSeen();
-  kasBlocks(ui.month).forEach(x=>box.appendChild(x));
+  kasBlocks().forEach(x=>box.appendChild(x));
   box.insertAdjacentHTML("beforeend",'<div class="famsec">Смета по личным тетрадям</div>');
   const ym=ui.month, K=famCons(ym), F=S.fam, mname=MONTHS[+ym.slice(5)-1].toLowerCase();
   const fb=document.getElementById("famBadge"); if(fb) fb.hidden=true;
