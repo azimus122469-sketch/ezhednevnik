@@ -622,17 +622,24 @@
   body:not(.wide) .modal #fAmt{font-size:34px;font-weight:800;text-align:center;padding:14px;border:none;border-radius:20px}
   body:not(.wide) .modal .pick{border-radius:16px;border:2px solid transparent;padding:10px 6px;color:var(--ink);font-weight:600}
   body:not(.wide) .modal .pick.on{border-color:var(--blue);background:var(--card)}
-  /* нижняя панель: Тетрадь · Цели · + · Итоги · Семья */
-  body:not(.wide) .tabbar{background:var(--card);border:none;border-radius:24px;height:72px;padding:0 6px;align-items:center;justify-content:space-around;box-shadow:0 8px 24px rgba(14,23,38,.10)}
-  body:not(.wide) .tabbar[hidden]{display:none}
-  body:not(.wide) .tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;font-weight:600;min-height:52px;padding:4px 0;position:relative}
-  body:not(.wide) .tab[hidden]{display:none}
-  body:not(.wide) .tab.on{background:none;color:var(--blue)}
-  body:not(.wide) .tab .ti{display:block;width:22px;height:22px}
-  body:not(.wide) .tab[data-tab="ai"],body:not(.wide) .tab[data-tab="set"]{display:none}
-  body:not(.wide) .tab[data-tab="book"]{order:1} body:not(.wide) .tab[data-tab="goals"]{order:2} body:not(.wide) .add{order:3}
-  body:not(.wide) .tab[data-tab="sums"]{order:4} body:not(.wide) .tab[data-tab="fam"]{order:5}
-  body:not(.wide) .add{flex:0 0 56px;height:56px;border-radius:18px;margin-top:-30px;font-size:30px;box-shadow:0 6px 16px rgba(51,85,255,.35)}
+  /* нижняя панель: Тетрадь · Итоги · + · Семья · Цели (в обоих видах) */
+  body:not(.auth) .tabbar{background:var(--card);border:none;border-radius:24px;height:72px;padding:0 6px;align-items:center;justify-content:space-around;box-shadow:0 8px 24px rgba(14,23,38,.10)}
+  body:not(.auth) .tabbar[hidden]{display:none}
+  body:not(.auth) .tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;font-weight:600;min-height:52px;padding:4px 0;position:relative}
+  body:not(.auth) .tab[hidden]{display:none}
+  body:not(.auth) .tab.on{background:none;color:var(--blue)}
+  body:not(.auth) .tab .ti{display:block;width:22px;height:22px}
+  body:not(.auth) .tab[data-tab="ai"],body:not(.auth) .tab[data-tab="set"]{display:none}
+  body:not(.auth) .tab[data-tab="book"]{order:1} body:not(.auth) .tab[data-tab="sums"]{order:2} body:not(.auth) .add{order:3}
+  body:not(.auth) .tab[data-tab="fam"]{order:4} body:not(.auth) .tab[data-tab="goals"]{order:5}
+  body:not(.auth) .tab[data-tab="goals"][hidden]~.tab[data-tab="fam"]{flex-grow:2}
+  body:not(.auth) .add{flex:0 0 56px;background:var(--blue);color:#fff;height:56px;border-radius:18px;margin-top:-30px;font-size:30px;box-shadow:0 6px 16px rgba(51,85,255,.35)}
+  .mhead .ti,.tabbar .ti{display:block}
+  .tabbar .ti{width:22px;height:22px}
+  .tabbar .tab{flex:1 1 0}
+  body.wide .mhead{display:flex;gap:8px;justify-content:flex-end;padding-top:10px}
+  body.wide .mhead .mt{display:none}
+  body.wide .mhead #hBack{margin-right:auto}
 </style>
 </head>
 <body class="sheet-paper">
@@ -642,7 +649,7 @@
     <div class="mhead">
       <button type="button" class="ib" id="hBack" aria-label="Назад"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
       <div class="mt"><h1 id="mTitle">Тетрадь</h1><div id="mSub"></div></div>
-      <button type="button" class="ib" id="hAi" aria-label="ИИ-помощник"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg><span class="ibdot" id="hAiDot" hidden></span></button>
+      <button type="button" class="ib" id="hAi" aria-label="ИИ-помощник"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 20l1.6-4.6A7.5 7.5 0 1 1 20 11.5z"/><path d="M9 11.5h.01M12.5 11.5h.01M16 11.5h.01"/></svg><span class="ibdot" id="hAiDot" hidden></span></button>
       <button type="button" class="ib" id="hMore" aria-label="Ещё"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
     </div>
     <div class="purse">
@@ -1234,7 +1241,7 @@ function render(){
   document.documentElement.style.zoom = (ui.wide && ui.zoom!==1) ? ui.zoom : "";
   renderHeader(); renderSync(); renderDraftBar(); renderMHead();
   $("#monthBar").style.display = (ui.tab==="goals"||ui.tab==="set"||ui.tab==="ai"||(ui.tab==="fam"&&!famOk())) ? "none" : "flex";
-  $("#addBtn").style.display = (ui.wide && (ui.tab==="ai"||ui.tab==="fam")) ? "none" : "";
+  $("#addBtn").style.display = "";
   $("#chips").style.display = (ui.tab==="book") ? "flex" : "none";
   const v=$("#view"); v.innerHTML="";
   const dab=demoAsBar(); if(dab) v.appendChild(dab);
@@ -1253,7 +1260,7 @@ function renderMHead(){
   $("#hBack").hidden=!sub; $("#hMore").hidden=sub; $("#hAi").hidden=sub||isRelative();
   const bd=$("#aiBadge"); $("#hAiDot").hidden=!bd||bd.hidden;
   document.querySelector(".purse").hidden = !ui.wide && ui.tab!=="book";
-  $("#addBtn").hidden = !ui.wide && (ui.tab==="set"||ui.tab==="ai");
+  $("#addBtn").hidden = ui.tab==="set"||ui.tab==="ai";
 }
 function renderSync(){
   const el=$("#sync"); el.className="sync ok"; el.innerHTML="";
