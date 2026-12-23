@@ -14,10 +14,10 @@
 <title>Ежедневник</title>
 <style>
   :root{
-    --paper:#F6F7FA; --paper-2:#ECEFF5; --grid:#E4E8EF; --rule:#D5DAE3;
+    --paper:#F4F4F2; --paper-2:#EBEBE8; --grid:#EAEAE7; --rule:#D8D8D4;
     --ink:#141B26; --ink-soft:#586272; --ink-faint:#8F98A6;
     --blue:#3B5BDB; --teal:#0E9384; --green:#16825D; --amber:#B7791F; --red:#D64545; --violet:#7048C6; --rose:#B4478B;
-    --edge:#E1E5ED; --card:#FFFFFF; --card-2:#F9FAFC; --dr-bg:#FFF4F2; --dr-bd:#F0C2BD;
+    --edge:#E3E3DF; --card:#FFFFFF; --card-2:#FAFAF9; --dr-bg:#FFF4F2; --dr-bd:#F0C2BD;
     --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     --serif:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     --r:14px; --shadow:0 1px 2px rgba(20,27,38,.04),0 6px 20px rgba(20,27,38,.06);
@@ -27,10 +27,7 @@
   body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.4;
        padding-bottom:calc(96px + env(safe-area-inset-bottom))}
   body.auth{padding-bottom:24px}
-  .sheet-paper{background-image:
-      linear-gradient(var(--grid) 1px, transparent 1px),
-      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-    background-size:22px 22px;background-position:-1px -1px}
+  .sheet-paper{background-image:none}
   .wrap{max-width:620px;margin:0 auto;padding:0 14px}
   body.wide .wrap{max-width:100%;padding:0 20px}
   body.wide .tabbar{max-width:600px}
@@ -55,6 +52,28 @@
   .prow b{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
   .prow b.neg{color:var(--red)}
   .ico{flex:0 0 auto;display:inline-block;vertical-align:middle}
+  #purseToggle{display:none}
+  body:not(.wide) .purse{flex-direction:column;align-items:stretch;gap:6px;padding:10px 0 2px}
+  body:not(.wide) .purse-left{flex:none;border:none;padding:0;display:grid;grid-template-columns:1fr auto;column-gap:10px;align-items:center;
+    grid-template-areas:"tl rl" "tn rn" "tg rs"}
+  body:not(.wide) .purse-left>.purse-label:first-child{grid-area:rl;text-align:right;margin:0}
+  body:not(.wide) .purse-left>.purse-label:nth-of-type(2){grid-area:tl;margin:0}
+  body:not(.wide) .rate-num{grid-area:rn;text-align:right}
+  body:not(.wide) .rate-sub{grid-area:rs;text-align:right;margin:0}
+  body:not(.wide) .total-num{grid-area:tn;font-size:28px}
+  body:not(.wide) .total-sub{display:none}
+  body:not(.wide) #purseToggle{display:inline-block;grid-area:tg;justify-self:start;border:none;background:none;padding:4px 0;
+    font:inherit;font-size:13px;color:var(--ink-soft);cursor:pointer}
+  body:not(.wide) .purse-right{display:none}
+  body:not(.wide) .purse.open .purse-right{display:block}
+  body:not(.wide) .purse-right>.purse-label{display:none}
+  .sync.ok{display:none}
+  .fold{display:block;width:100%;text-align:left;border:1px solid var(--edge);background:var(--card);border-radius:10px;
+    padding:11px 12px;margin-bottom:12px;font:inherit;font-size:13.5px;font-weight:600;color:var(--ink);cursor:pointer}
+  .fold.mid{text-align:center}
+  details.more{margin-bottom:12px}
+  details.more>summary{cursor:pointer;font-size:13.5px;color:var(--ink-soft);padding:9px 2px}
+  .famtabs{display:flex;margin-bottom:12px}.famtabs .bseg{flex:1;display:flex}.famtabs .bseg button{flex:1}
 
   .dayhead{padding:9px 12px 8px;background:var(--paper-2);border-bottom:1px solid var(--grid);border-top:1px solid var(--edge)}
   .dayhead:first-of-type{border-top:none}
@@ -525,6 +544,7 @@
         <div class="purse-label">Всего</div>
         <div class="total-num" id="totalNum">0</div>
         <div class="total-sub" id="totalSub"></div>
+        <button type="button" id="purseToggle"></button>
       </div>
       <div class="purse-right">
         <div class="purse-label">Осталось на руках</div>
@@ -1118,9 +1138,9 @@ function render(){
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on", b.dataset.tab===ui.tab));
 }
 function renderSync(){
-  const el=$("#sync"); el.className="sync"; el.innerHTML="";
+  const el=$("#sync"); el.className="sync ok"; el.innerHTML="";
   let txt="Всё сохранено в облаке";
-  if(ui.syncing) txt="Синхронизация…";
+  if(ui.syncing){ el.className="sync"; txt="Синхронизация…"; }
   else if(queue.length){ el.className="sync warn"; txt="Не отправлено: "+queue.length; }
   else if(ui.lastError){ el.className="sync err"; txt="Нет связи · "+ui.lastError; }
   el.appendChild(document.createTextNode(txt));
@@ -1145,6 +1165,10 @@ function renderHeader(){
     r.onclick=()=>{ ui.wallet = ui.wallet===w.id ? "all" : w.id; ui.tab="book"; render(); };
     rows.appendChild(r);
   });
+  const pOpen=LS.get("ezh:purse")==="1"||ui.wallet!=="all", pt=$("#purseToggle");
+  rows.closest(".purse").classList.toggle("open",pOpen);
+  pt.textContent=pOpen?"Скрыть кошельки ▴":"Кошельки ▾"; pt.setAttribute("aria-expanded",pOpen);
+  pt.onclick=()=>{ LS.set("ezh:purse",pOpen?"0":"1"); if(pOpen) ui.wallet="all"; render(); };
   const tot=totalBase();
   const tn=$("#totalNum");
   tn.textContent=fmt(tot); tn.classList.toggle("neg", tot<0);
@@ -1173,7 +1197,7 @@ function renderHeader(){
     b.className="chip"+(ui.filter===c.id?" on":"");
     const cv=c.id==="in"?t.in+t.gift+t.alloc:c.id==="exp"?t.real+t.byt+t.lich+t.auto:t[c.id];
     b.innerHTML=ico(c.icon||c.id,c.color,15)+'<span>'+c.short+
-                '</span> <b style="color:'+c.color+'">'+fmtShort(cv)+'</b>';
+                '</span> <b style="color:'+(c.id==="in"?"var(--green)":"var(--ink)")+'">'+fmtShort(cv)+'</b>';
     b.onclick=()=>{ ui.filter = ui.filter===c.id?"all":c.id; render(); };
     chips.appendChild(b);
   });
@@ -1185,8 +1209,15 @@ function viewBook(){
     ib.innerHTML='<h2>Вас пригласили в семью</h2><div style="font-size:14px;line-height:1.5;margin-bottom:10px">'+escapeHtml(pd.owner_name||"Главный")+' приглашает вас в семью «'+escapeHtml(pd.family_name||"")+'». После вступления появится общая касса.</div>';
     const go=document.createElement("button"); go.className="btn"; go.textContent="Открыть приглашение"; go.onclick=()=>{ ui.tab="fam"; render(); window.scrollTo(0,0); };
     ib.appendChild(go); box.appendChild(ib); }
-  const bb=bankBanner(); if(bb) box.appendChild(bb);
-  const rb=recurBanner(); if(rb) box.appendChild(rb);
+  const bb=bankBanner(), rb=recurBanner();
+  if(bb||rb){
+    const nb=bb?bankPending().length:0, nr=rb?recurDue().length:0, parts=[];
+    if(nr) parts.push("Пора платить: "+nr); if(nb) parts.push("Из банка: "+nb);
+    const t=document.createElement("button"); t.type="button"; t.className="fold"; t.id="noticeFold";
+    t.textContent=parts.join(" · ")+(ui.notices?"  ▴":"  ▾"); t.setAttribute("aria-expanded",!!ui.notices);
+    t.onclick=()=>{ ui.notices=!ui.notices; render(); }; box.appendChild(t);
+    if(ui.notices){ if(bb) box.appendChild(bb); if(rb) box.appendChild(rb); }
+  }
   const bar=document.createElement("div");
   bar.style.cssText="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap";
   const left=document.createElement("div");
@@ -1255,10 +1286,10 @@ function dayHead(date, info, fx){
   let flow="";
   if(info){
     if(info.inc>0) flow+='<b style="color:var(--green)">+'+fmtShort(info.inc)+'</b>';
-    if(info.spent>0) flow+=(flow?" &nbsp;":"")+'<b style="color:var(--red)">−'+fmtShort(info.spent)+'</b>';
-    if(info.self>0) flow+=(flow?" &nbsp;":"")+'<b style="color:var(--teal)">себе −'+fmtShort(info.self)+'</b>';
-    if(info.fam>0) flow+=(flow?" &nbsp;":"")+'<b style="color:var(--rose)">отдано −'+fmtShort(info.fam)+'</b>';
-    if(info.famin>0) flow+=(flow?" &nbsp;":"")+'<b style="color:var(--rose)">получено +'+fmtShort(info.famin)+'</b>';
+    if(info.spent>0) flow+=(flow?" &nbsp;":"")+'<b style="color:var(--ink-soft)">−'+fmtShort(info.spent)+'</b>';
+    if(info.self>0) flow+=(flow?" &nbsp;":"")+'<b style="color:var(--ink-soft)">себе −'+fmtShort(info.self)+'</b>';
+    if(info.fam>0) flow+=(flow?" &nbsp;":"")+'<b style="color:var(--ink-soft)">отдано −'+fmtShort(info.fam)+'</b>';
+    if(info.famin>0) flow+=(flow?" &nbsp;":"")+'<b style="color:var(--ink-soft)">получено +'+fmtShort(info.famin)+'</b>';
   }
   if(fx&&(fx.inc>0||fx.spent>0)) flow+=(flow?" &nbsp;":"")+'<span class="dh-fam">семья'+(fx.inc>0?' +'+fmtShort(fx.inc):"")+(fx.spent>0?' −'+fmtShort(fx.spent):"")+'</span>';
   if(!flow) flow='<span style="color:var(--ink-faint)">без прихода и расхода</span>';
@@ -1293,7 +1324,7 @@ function entryRow(e){
   row.innerHTML=
     '<div class="r-date">'+d+'</div>'+
     '<div class="r-mid">'+
-      '<div class="r-sum" style="color:'+(zero?"var(--ink-faint)":c.color)+'">'+
+      '<div class="r-sum" style="color:'+(zero?"var(--ink-faint)":c.sign>0?"var(--green)":"var(--ink)")+'">'+
         ico(colIcon(c), zero?"var(--ink-faint)":c.color, 17)+sumHtml+'</div>'+
       '<div class="r-note">'+(e.cat?escapeHtml(e.cat):c.name)+" · "+w.short+(e.note?" · "+escapeHtml(e.note):"")+'</div>'+
       (meta?'<div class="r-meta">'+meta+'</div>':"")+
@@ -2247,12 +2278,6 @@ function commitSelf(){
 function viewSums(){
   if(isRelative()) return viewSumsMember();
   const box=document.createElement("div");
-  const fc=forecastBlock(ui.month); if(fc) box.appendChild(fc);
-  box.appendChild(budgetBlock(ui.month));
-  box.appendChild(chartBalanceBlock(ui.month));
-  box.appendChild(chartSpendBlock(ui.month));
-  box.appendChild(paySelfBlock(ui.month));
-  box.appendChild(carBlock(ui.month));
   const t=monthTotals(ui.month);
   const spent=COLS.filter(c=>c.sign<0).reduce((s,c)=>s+t[c.id],0);
   const income=t.in, xin=t.gift+t.alloc;
@@ -2271,7 +2296,7 @@ function viewSums(){
     b1.innerHTML+='<div class="stat"><div class="stat-top">'+
       '<div class="stat-name">'+ico(c.id,c.color,16)+c.name+'</div>'+
       '<div class="stat-val">'+fmt(val)+' <span style="color:var(--ink-faint);font-weight:400">'+pct+'%</span></div>'+
-      '</div><div class="bar"><i style="width:'+pct+'%;background:'+c.color+'"></i></div>'+
+      '</div><div class="bar"><i style="width:'+pct+'%;background:var(--ink-faint)"></i></div>'+
       '<div class="stat-sub">'+sub+'</div></div>';
   });
   box.appendChild(b1);
@@ -2332,7 +2357,15 @@ function viewSums(){
                :"На руках меньше расчётного — не записан расход.")+"</span>";
     b3.appendChild(res);
   }
-  box.appendChild(b3);
+  box.appendChild(carBlock(ui.month));
+  const mb=document.createElement("button"); mb.type="button"; mb.className="fold mid"; mb.id="moreReports";
+  mb.textContent=ui.more?"Скрыть остальные отчёты ▴":"Ещё отчёты ▾"; mb.setAttribute("aria-expanded",!!ui.more);
+  mb.onclick=()=>{ ui.more=!ui.more; render(); }; box.appendChild(mb);
+  if(ui.more){
+    const fc=forecastBlock(ui.month); if(fc) box.appendChild(fc);
+    [budgetBlock,chartBalanceBlock,chartSpendBlock,paySelfBlock].forEach(fn=>box.appendChild(fn(ui.month)));
+    box.appendChild(b3);
+  }
   return box;
 }
 function kv(k,v){ return '<div class="kv"><span>'+k+"</span><b>"+v+"</b></div>"; }
@@ -2708,10 +2741,11 @@ function drawModal(){
     '<div class="field" id="fWalF"><label>'+(isInc(draft.col)?"Куда пришли деньги":"Откуда деньги")+'</label><div class="picker two-col" id="wpick"></div></div>'+
     '<div class="field" id="fNoteF"><label for="fNote">Метка</label>'+
       '<input id="fNote" placeholder="нал, бензин, продукты" value="'+escapeHtml(draft.note)+'"></div>'+
+    '<details class="more" id="fMore"'+((draft.id||draft.rateTouched||draft.date!==todayISO())?" open":"")+'><summary id="fMoreSum">Дата и курс</summary>'+
     '<div class="field"><label for="fDate">Дата</label>'+
       '<input id="fDate" type="date" value="'+draft.date+'"></div>'+
     '<div class="field"><label for="fRate">Курс на эту дату (сумов за $1)</label>'+
-      '<input id="fRate" inputmode="decimal" value="'+escapeHtml(draft.rate||"")+'"><div class="hint" id="fRateHint"></div></div>';
+      '<input id="fRate" inputmode="decimal" value="'+escapeHtml(draft.rate||"")+'"><div class="hint" id="fRateHint"></div></div></details>';
 
   const pick=m.querySelector("#pick");
   if(isRelative()){
@@ -2820,7 +2854,9 @@ function readDraft(){
 const RC=(()=>{ try{ return JSON.parse(LS.get("ezh:rc")||"{}")||{}; }catch(e){ return {}; } })();
 const fmtRateIn=v=>String(Math.round(v*100)/100);
 const dm2=iso=>iso.slice(8,10)+"."+iso.slice(5,7)+"."+iso.slice(0,4);
-function rateHint(t){ const h=$("#fRateHint"); if(h) h.textContent=t; }
+function rateHint(t){ const h=$("#fRateHint"); if(h) h.textContent=t; moreSum(); }
+function moreSum(){ const h=$("#fMoreSum"), d=$("#fDate"), r=$("#fRate"); if(!h||!d||!r) return;
+  const v=d.value||todayISO(); h.textContent="Дата: "+(v===todayISO()?"сегодня":dm2(v))+" · курс "+(r.value||"—"); }
 /* курс ЦБ на дату через функцию Supabase; null, если не получилось */
 async function cbuOnDate(iso){
   if(RC[iso]>0) return RC[iso];
@@ -4587,8 +4623,15 @@ function viewFamily(){
   if(!famOk()){ box.appendChild(famStartBlock()); return box; }
   if(!isFamOwner()){ kasBlocks().forEach(x=>box.appendChild(x)); box.appendChild(famMemberBlock()); return box; }
   famMarkSeen();
-  kasBlocks().forEach(x=>box.appendChild(x));
-  box.insertAdjacentHTML("beforeend",'<div class="famsec">Смета по личным тетрадям</div>');
+  const ftab=ui.ftab||"kas", sw=document.createElement("div"); sw.className="famtabs";
+  const sg=document.createElement("div"); sg.className="bseg";
+  [["kas","Касса"],["smeta","Смета"],["people","Участники"]].forEach(([k,t])=>{
+    const x=document.createElement("button"); x.type="button"; x.textContent=t; x.dataset.ftab=k; x.className=ftab===k?"on":"";
+    x.onclick=()=>{ ui.ftab=k; render(); }; sg.appendChild(x); });
+  sw.appendChild(sg); box.appendChild(sw);
+  { const fb0=document.getElementById("famBadge"); if(fb0) fb0.hidden=true; }
+  if(ftab==="kas"){ kasBlocks().forEach(x=>box.appendChild(x)); return box; }
+  if(ftab==="people"){ box.appendChild(famManageBlock()); return box; }
   const ym=ui.month, K=famCons(ym), F=S.fam, mname=MONTHS[+ym.slice(5)-1].toLowerCase();
   const fb=document.getElementById("famBadge"); if(fb) fb.hidden=true;
   // шапка
@@ -4636,7 +4679,6 @@ function viewFamily(){
     box.appendChild(xb);
   }
   box.appendChild(famAiBlock(ym,K));
-  box.appendChild(famManageBlock());
   return box;
 }
 function famAiBlock(ym,K){
