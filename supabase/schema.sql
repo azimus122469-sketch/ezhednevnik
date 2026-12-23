@@ -677,3 +677,32 @@ end $$;
 
 revoke execute on function public.family_kassa_add(text,numeric,text,date,uuid,text,text,text), public.family_kassa_delete(uuid) from public, anon;
 grant execute on function public.family_kassa_add(text,numeric,text,date,uuid,text,text,text), public.family_kassa_delete(uuid) to authenticated;
+
+-- ---------- Общая касса семьи v2 (песочница; в рабочую базу ещё не выложено) ----------
+-- Касса — сумма остатков кошельков, которые каждый член семьи сам решил показывать.
+-- kassa_wallets: null — по умолчанию (у главного ничего, у участника все кошельки); массив — свой выбор.
+alter table public.settings add column if not exists kassa_wallets jsonb
+  check (kassa_wallets is null or jsonb_typeof(kassa_wallets) = 'array');
+
+-- Остатки показанных кошельков всех членов моей семьи. Только остатки: записи чужих людей не отдаются.
+create or replace function public.family_balances()
+returns table(user_id uuid, wallet text, balance numeric)
+language sql stable security definer set search_path to 'public' as $$
+  with fm as (
+    select m.user_id, m.role from public.family_members m
+    where m.family_id = public.my_family() and public.my_family() is not null
+  ), shown as (
+    select fm.user_id, w.wallet, coalesce((s.starts ->> w.wallet)::numeric, 0) as start
+    from fm
+    left join public.settings s on s.user_id = fm.user_id
+    cross join (values ('cash_uzs'),('card_uzs'),('cash_usd'),('card_usd')) as w(wallet)
+    where case when s.kassa_wallets is null then fm.role <> 'owner'
+               else s.kassa_wallets ? w.wallet end
+  )
+  select sh.user_id, sh.wallet,
+         sh.start + coalesce((select sum(case when e.col in ('in','gift','alloc','cin','famin') then e.amount else -e.amount end)
+                              from public.entries e where e.user_id = sh.user_id and e.wallet = sh.wallet), 0)
+  from shown sh
+$$;
+revoke execute on function public.family_balances() from public, anon;
+grant execute on function public.family_balances() to authenticated;
