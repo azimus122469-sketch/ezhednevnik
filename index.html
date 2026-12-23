@@ -57,7 +57,7 @@
   body:not(.wide) .purse-left{flex:none;border:none;padding:0;display:grid;grid-template-columns:1fr auto;column-gap:10px;align-items:center;
     grid-template-areas:"tl rl" "tn rn" "tg rs"}
   body:not(.wide) .purse-left>.purse-label:first-child{grid-area:rl;text-align:right;margin:0}
-  body:not(.wide) .purse-left>.purse-label:nth-of-type(2){grid-area:tl;margin:0}
+  body:not(.wide) #totalLbl{grid-area:tl;margin:0}
   body:not(.wide) .rate-num{grid-area:rn;text-align:right}
   body:not(.wide) .rate-sub{grid-area:rs;text-align:right;margin:0}
   body:not(.wide) .total-num{grid-area:tn;font-size:28px}
@@ -530,18 +530,127 @@
   html.glass .xtb th,html.glass .xtb td{background:transparent}
   html.glass .xtb thead th{background:color-mix(in srgb,var(--card-2) 85%,transparent)}
   :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+  /* ===== телефон: оформление по макету «Ежедневник — дизайн для телефона» ===== */
+  .mhead,.ti{display:none}
+  body:not(.wide):not(.auth){--paper:#F2F3F7; --paper-2:#EEF0F4; --grid:#EEF0F4; --rule:#E3E6ED; --edge:#E3E6ED;
+    --ink:#0E1726; --ink-soft:#5B6474; --ink-faint:#8A93A3; --blue:#3355FF; --green:#0B7A4B; --red:#C23B22; --amber:#B7791F; --violet:#5B4BDB; --rose:#C2417A; --teal:#0E7C86;
+    --hero:#0E1726; --card2sh:0 1px 2px rgba(14,23,38,.06)}
+  html.dark body:not(.wide):not(.auth){--paper:#11161C; --paper-2:#242D38; --grid:#252E38; --rule:#34404D; --edge:#2B343E;
+    --ink:#E8ECEF; --ink-soft:#A3AEBA; --ink-faint:#6F7B88; --blue:#6E86FF; --green:#4FC38A; --red:#EF6B62; --amber:#E0A24A; --violet:#A98BE0; --rose:#E07BB4; --teal:#3DBFB2; --hero:#1F2A3A}
+  body:not(.wide) header{position:static;background:none;border:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  body:not(.wide) header>.wrap{display:flex;flex-direction:column}
+  body:not(.wide) .mhead{display:flex;order:0;align-items:center;gap:8px;padding:calc(14px + env(safe-area-inset-top)) 4px 12px}
+  body:not(.wide) .mhead .mt{flex:1;min-width:0}
+  body:not(.wide) .mhead h1{margin:0;font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+  body:not(.wide) #mSub{font-size:13px;color:var(--ink-soft)}
+  .ib{position:relative;width:44px;height:44px;flex:none;border-radius:14px;background:var(--card);border:1px solid var(--edge);display:flex;align-items:center;justify-content:center;color:var(--ink);padding:0;cursor:pointer}
+  .ib[hidden]{display:none}
+  .ib .ti{display:block;width:22px;height:22px}
+  .ibdot{position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;background:var(--red)}
+  .ibdot[hidden]{display:none}
+  body:not(.wide) .sync{order:1}
+  body:not(.wide) .month{order:2;justify-content:space-between;padding:0 0 12px}
+  body:not(.wide) .month b{min-width:0;text-align:center}
+  body:not(.wide) .mbtn{width:40px;height:40px;border-radius:14px}
+  body:not(.wide) .purse{order:3;background:var(--hero);color:#fff;border-radius:24px;padding:20px;margin-bottom:14px;gap:0}
+  body:not(.wide) .purse[hidden]{display:none}
+  body:not(.wide) .purse-left{display:flex;flex-direction:column;gap:0;text-align:left;align-items:flex-start}
+  body:not(.wide) .block .stat{border:none;border-radius:0;background:none;padding:0}
+  body:not(.wide) .bookbar{justify-content:flex-end!important}
+  body:not(.wide) .bookbar>div:first-child:empty{display:none}
+  body:not(.wide) .bookbar>div:last-child{flex:1;flex-wrap:nowrap!important;justify-content:space-between!important;gap:6px!important}
+  body:not(.wide) .bookbar .btn{min-height:40px;border-radius:14px;padding:6px 10px!important;margin:0}
+  body:not(.wide) .bookbar .bseg{margin-left:auto}
+  body:not(.wide) .bookbar .bseg button{padding:6px 10px}
+  body:not(.wide) .purse-left>.purse-label:first-child{display:none}
+  body:not(.wide) #totalLbl{order:0;font-size:13px;color:#B8C0CF;font-weight:500}
+  body:not(.wide) .total-num{order:1;font-size:34px;font-weight:800;letter-spacing:-.02em;margin-top:4px;color:#fff}
+  body:not(.wide) .total-num.neg{color:#FF9C8F}
+  body:not(.wide) .total-sub{display:block;order:2;font-size:13px;color:#B8C0CF;margin-top:2px}
+  body:not(.wide) .rate-num,body:not(.wide) .rate-sub,body:not(.wide) #purseToggle{display:none}
+  body:not(.wide) .purse-right,body:not(.wide) .purse.open .purse-right{display:block;margin-top:16px}
+  body:not(.wide) #purseRows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  body:not(.wide) .prow{display:block;background:rgba(255,255,255,.08);border:1px solid transparent;border-radius:14px;padding:10px 12px}
+  body:not(.wide) .prow.on{border-color:#fff;background:rgba(255,255,255,.16)}
+  body:not(.wide) .prow span{font-size:12px;color:#B8C0CF}
+  body:not(.wide) .prow span .ico{display:none}
+  body:not(.wide) .prow b{display:block;font-size:16px;color:#fff}
+  body:not(.wide) .prow b.neg{color:#FF9C8F}
+  body:not(.wide) .chips{order:4;gap:8px}
+  body:not(.wide) .chip{border-radius:999px;padding:8px 12px;font-weight:600;color:var(--ink)}
+  body:not(.wide) .chip.on{background:var(--ink);border-color:var(--ink);color:var(--card)}
+  body:not(.wide) .chip.on b{color:var(--card)!important}
+  body:not(.wide) main{padding-top:2px}
+  body:not(.wide) .block,body:not(.wide) .gridwrap,body:not(.wide) .fold{border:none;border-radius:20px;box-shadow:var(--card2sh)}
+  body:not(.wide) .block{padding:16px}
+  body:not(.wide) input,body:not(.wide) select{border-radius:14px}
+  body:not(.wide) .btn{border-radius:16px;min-height:50px}
+  body:not(.wide) .btn:not(.ghost):not(.danger){background:var(--blue);color:#fff}
+  body:not(.wide) .bar{height:8px;border-radius:4px}
+  body:not(.wide) .bseg{background:var(--rule);border:none;border-radius:14px;padding:4px}
+  body:not(.wide) .bseg button{border-radius:11px;font-weight:600}
+  body:not(.wide) .bseg button.on{background:var(--card);color:var(--ink)}
+  /* лента: карточка на каждый день */
+  body:not(.wide) .ledger.cards{border:none;background:none;overflow:visible;border-radius:0;box-shadow:none}
+  body:not(.wide) .ledger.cards .lhead{display:none}
+  body:not(.wide) .ledger.cards .dayhead{background:none;border:none;padding:6px 4px 8px}
+  body:not(.wide) .ledger.cards .dh-date{font-size:12px;font-weight:600;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.02em}
+  body:not(.wide) .ledger.cards .dh-wal{display:none}
+  .daycard{background:var(--card);border-radius:20px;box-shadow:0 1px 2px rgba(14,23,38,.06);padding:4px 0;margin-bottom:12px;overflow:hidden}
+  body:not(.wide) .daycard .row{gap:12px;padding:12px 16px;border-bottom:1px solid var(--grid)}
+  body:not(.wide) .daycard .row:last-child{border-bottom:none}
+  .r-ico{width:40px;height:40px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--paper-2)}
+  .r-amt{flex:none;text-align:right;white-space:nowrap}
+  body:not(.wide) .r-title{font-size:15px;font-weight:600}
+  body:not(.wide) .r-amt .r-sum{font-size:15px;justify-content:flex-end}
+  body:not(.wide) .r-amt .r-bal{font-size:11px;color:var(--ink-faint);flex:none}
+  body:not(.wide) .r-amt .r-bal.neg{color:var(--red)}
+  /* итоги */
+  .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}
+  .duo>div{background:var(--card);border-radius:20px;box-shadow:0 1px 2px rgba(14,23,38,.06);padding:14px}
+  .duo span{font-size:13px;font-weight:600}.duo b{display:block;font-size:21px;font-weight:800;margin-top:6px;word-break:break-word}
+  .airow{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .airow small{display:block;color:var(--ink-soft);font-size:12px}
+  /* семья: зелёная карточка кассы */
+  body:not(.wide) .block.kashero{background:#0B7A4B;color:#fff;border-radius:24px;padding:20px}
+  body:not(.wide) .kashero .famk-l,body:not(.wide) .kashero .hint{color:#D3F0E2}
+  body:not(.wide) .kashero .kas-big,body:not(.wide) .kashero .kas-big .neg{color:#fff}
+  /* окно записи */
+  body:not(.wide) .modal{border-radius:28px 28px 0 0;background:var(--paper)}
+  body:not(.wide) .modal h3{font-size:22px;font-weight:800}
+  body:not(.wide) .modal #fAmt{font-size:34px;font-weight:800;text-align:center;padding:14px;border:none;border-radius:20px}
+  body:not(.wide) .modal .pick{border-radius:16px;border:2px solid transparent;padding:10px 6px;color:var(--ink);font-weight:600}
+  body:not(.wide) .modal .pick.on{border-color:var(--blue);background:var(--card)}
+  /* нижняя панель: Тетрадь · Цели · + · Итоги · Семья */
+  body:not(.wide) .tabbar{background:var(--card);border:none;border-radius:24px;height:72px;padding:0 6px;align-items:center;justify-content:space-around;box-shadow:0 8px 24px rgba(14,23,38,.10)}
+  body:not(.wide) .tabbar[hidden]{display:none}
+  body:not(.wide) .tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;font-weight:600;min-height:52px;padding:4px 0;position:relative}
+  body:not(.wide) .tab[hidden]{display:none}
+  body:not(.wide) .tab.on{background:none;color:var(--blue)}
+  body:not(.wide) .tab .ti{display:block;width:22px;height:22px}
+  body:not(.wide) .tab[data-tab="ai"],body:not(.wide) .tab[data-tab="set"]{display:none}
+  body:not(.wide) .tab[data-tab="book"]{order:1} body:not(.wide) .tab[data-tab="goals"]{order:2} body:not(.wide) .add{order:3}
+  body:not(.wide) .tab[data-tab="sums"]{order:4} body:not(.wide) .tab[data-tab="fam"]{order:5}
+  body:not(.wide) .add{flex:0 0 56px;height:56px;border-radius:18px;margin-top:-30px;font-size:30px;box-shadow:0 6px 16px rgba(51,85,255,.35)}
 </style>
 </head>
 <body class="sheet-paper">
 
 <header id="hdr" hidden>
   <div class="wrap">
+    <div class="mhead">
+      <button type="button" class="ib" id="hBack" aria-label="Назад"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <div class="mt"><h1 id="mTitle">Тетрадь</h1><div id="mSub"></div></div>
+      <button type="button" class="ib" id="hAi" aria-label="ИИ-помощник"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg><span class="ibdot" id="hAiDot" hidden></span></button>
+      <button type="button" class="ib" id="hMore" aria-label="Ещё"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+    </div>
     <div class="purse">
       <div class="purse-left">
         <div class="purse-label">Курс</div>
         <div class="rate-num" id="rateNum"></div>
         <div class="rate-sub" id="rateSub"></div>
-        <div class="purse-label">Всего</div>
+        <div class="purse-label" id="totalLbl">Всего</div>
         <div class="total-num" id="totalNum">0</div>
         <div class="total-sub" id="totalSub"></div>
         <button type="button" id="purseToggle"></button>
@@ -565,10 +674,10 @@
 <main class="wrap" id="view"></main>
 
 <div class="tabbar" id="tabbar" hidden>
-  <button class="tab on" data-tab="book">Тетрадь</button>
-  <button class="tab" data-tab="goals">Цели</button>
-  <button class="tab" data-tab="sums">Итоги</button>
-  <button class="tab" data-tab="fam">Семья<span class="tbadge" id="famBadge" hidden></span></button>
+  <button class="tab on" data-tab="book"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"/><path d="M8 8h6M8 12h6"/></svg>Тетрадь</button>
+  <button class="tab" data-tab="goals"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".5"/></svg>Цели</button>
+  <button class="tab" data-tab="sums"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Итоги</button>
+  <button class="tab" data-tab="fam"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6.5 6.5 0 0 0-3-5.5"/></svg>Семья<span class="tbadge" id="famBadge" hidden></span></button>
   <button class="tab" data-tab="ai">ИИ<span class="badge" id="aiBadge" hidden></span></button>
   <button class="tab" data-tab="set">Ещё</button>
   <button class="add" id="addBtn" aria-label="Добавить">+</button>
@@ -1123,9 +1232,9 @@ function render(){
   if(isRelative()&&ui.wide){ ui.wide=false; applyViewport(); }
   document.body.classList.toggle("wide", ui.wide);
   document.documentElement.style.zoom = (ui.wide && ui.zoom!==1) ? ui.zoom : "";
-  renderHeader(); renderSync(); renderDraftBar();
+  renderHeader(); renderSync(); renderDraftBar(); renderMHead();
   $("#monthBar").style.display = (ui.tab==="goals"||ui.tab==="set"||ui.tab==="ai"||(ui.tab==="fam"&&!famOk())) ? "none" : "flex";
-  $("#addBtn").style.display = (ui.tab==="ai"||ui.tab==="fam") ? "none" : "";
+  $("#addBtn").style.display = (ui.wide && (ui.tab==="ai"||ui.tab==="fam")) ? "none" : "";
   $("#chips").style.display = (ui.tab==="book") ? "flex" : "none";
   const v=$("#view"); v.innerHTML="";
   const dab=demoAsBar(); if(dab) v.appendChild(dab);
@@ -1136,6 +1245,15 @@ function render(){
   if(ui.tab==="set")   v.appendChild(viewSettings());
   if(ui.tab==="ai"){ v.appendChild(viewAI()); aiDrawList(); aiDrawConn(); aiDrawModel(); if(!AI.loaded) aiPull(); }
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on", b.dataset.tab===ui.tab));
+}
+const MTITLE={book:"Тетрадь",goals:"Цели",sums:"Итоги",fam:"Семья",ai:"ИИ-помощник",set:"Ещё"};
+function renderMHead(){
+  const sub=ui.tab==="ai"||ui.tab==="set";
+  $("#mTitle").textContent=MTITLE[ui.tab]||"Тетрадь"; $("#mSub").textContent="";
+  $("#hBack").hidden=!sub; $("#hMore").hidden=sub; $("#hAi").hidden=sub||isRelative();
+  const bd=$("#aiBadge"); $("#hAiDot").hidden=!bd||bd.hidden;
+  document.querySelector(".purse").hidden = !ui.wide && ui.tab!=="book";
+  $("#addBtn").hidden = !ui.wide && (ui.tab==="set"||ui.tab==="ai");
 }
 function renderSync(){
   const el=$("#sync"); el.className="sync ok"; el.innerHTML="";
@@ -1174,7 +1292,10 @@ function renderHeader(){
   tn.textContent=fmt(tot); tn.classList.toggle("neg", tot<0);
   tn.onclick=()=>{ S.settings.base = S.settings.base==="USD"?"UZS":"USD";
     cacheSave(); enqueue({kind:"settings"}); flushThen(); render(); };
-  $("#totalSub").textContent = "нажми — сменить валюту";
+  const other=S.settings.base==="USD" ? fmt(tot*S.settings.rate,"UZS") : fmt(tot/S.settings.rate,"USD");
+  document.querySelector("#totalLbl").textContent = ui.wide ? "Всего" : "Осталось на руках";
+  $("#totalSub").textContent = ui.wide ? "нажми — сменить валюту"
+    : "≈ "+other+" · "+(S.settings.rateSource==="cbu"?"курс ЦБ ":"свой курс ")+Math.round(S.settings.rate).toLocaleString("ru-RU").replace(/\u00A0/g," ")+" сум за $1";
   $("#rateNum").textContent = Math.round(S.settings.rate).toLocaleString("ru-RU").replace(/\u00A0/g," ")+" сум";
   $("#rateSub").textContent = (S.settings.rateSource==="cbu"?"курс ЦБ":"свой курс")+" за $1";
   $("#rateNum").style.cursor="pointer";
@@ -1218,7 +1339,7 @@ function viewBook(){
     t.onclick=()=>{ ui.notices=!ui.notices; render(); }; box.appendChild(t);
     if(ui.notices){ if(bb) box.appendChild(bb); if(rb) box.appendChild(rb); }
   }
-  const bar=document.createElement("div");
+  const bar=document.createElement("div"); bar.className="bookbar";
   bar.style.cssText="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap";
   const left=document.createElement("div");
   left.style.cssText="font-size:12.5px;color:var(--ink-soft)";
@@ -1312,6 +1433,11 @@ function metaOf(e){
   if(ids.some(isPending)) meta+=(meta?" · ":"")+'<span class="pending">не отправлено</span>';
   return meta;
 }
+function rowCard(icon,color,title,note,meta,sumColor,sumHtml,run){
+  return '<div class="r-ico" style="background:color-mix(in srgb,'+color+' 10%,transparent)">'+icon+'</div>'+
+    '<div class="r-mid"><div class="r-title">'+title+'</div><div class="r-note">'+note+'</div>'+(meta?'<div class="r-meta">'+meta+'</div>':"")+'</div>'+
+    '<div class="r-amt"><div class="r-sum" style="color:'+sumColor+'">'+sumHtml+'</div><div class="r-bal'+(run<0?" neg":"")+'" title="Остаток">ост. '+fmtShort(run)+'</div></div>';
+}
 function entryRow(e){
   const c=colById(e.col), w=walletById(e.wallet);
   const row=document.createElement("div"); row.className="row"; row.tabIndex=0;
@@ -1330,6 +1456,9 @@ function entryRow(e){
       (meta?'<div class="r-meta">'+meta+'</div>':"")+
     '</div>'+
     '<div class="r-bal'+(e.run<0?" neg":"")+'">'+fmtShort(e.run)+'</div>';
+  if(!ui.wide) row.innerHTML=rowCard(ico(colIcon(c),c.color,20),c.color,
+    e.cat?escapeHtml(e.cat):c.name, w.short+(e.note?" · "+escapeHtml(e.note):""), meta,
+    zero?"var(--ink-faint)":c.sign>0?"var(--green)":"var(--red)", sumHtml, e.run);
   row.onclick=()=>openEntry(e.id);
   row.onkeydown=ev=>{ if(ev.key==="Enter") openEntry(e.id); };
   return row;
@@ -1352,6 +1481,10 @@ function convRow(e){
       (meta?'<div class="r-meta">'+meta+'</div>':"")+
     '</div>'+
     '<div class="r-bal'+(e.run<0?" neg":"")+'">'+fmtShort(e.run)+'</div>';
+  if(!ui.wide) row.innerHTML=rowCard(ico("conv","var(--ink-soft)",20),"var(--ink-soft)",
+    cross?"Обмен":"Перевод", wo.short+" → "+wi.short+(e.note?" · "+escapeHtml(e.note):""),
+    [fx!==null?'Курсовая разница: <b class="'+fxClass(fx)+'">'+fxText(fx)+'</b>':"",meta].filter(Boolean).join(" · "),
+    "var(--ink)", '<span>−'+fmt(o.amount,wo.cur)+'</span><br><span>+'+fmt(i.amount,wi.cur)+'</span>', e.run);
   row.onclick=()=>openConv(e.conv_id);
   row.onkeydown=ev=>{ if(ev.key==="Enter") openConv(e.conv_id); };
   return row;
@@ -1364,12 +1497,14 @@ function feedList(list){
   const days=dayMap(), fd={};
   list.forEach(x=>{ if(!x.famx||x.e.col==="fam"||x.e.col==="famin") return; const d=fd[x.date]||(fd[x.date]={inc:0,spent:0});
     if(colById(x.e.col).sign>0) d.inc+=eBase(x.e); else d.spent+=eBase(x.e); });
-  let last="";
+  let last="", box=wrap;
+  if(!ui.wide) wrap.classList.add("cards");
   list.forEach(e=>{
-    if(e.date!==last){ last=e.date; wrap.appendChild(dayHead(e.date, ui.who==="fam"?null:days[e.date], fd[e.date])); }
-    if(e.famx) wrap.appendChild(famxRow(e.e));
-    else if(e.ofuel) ofuelRows(e.f).forEach(r=>wrap.appendChild(r));
-    else wrap.appendChild(e.conv ? convRow(e) : entryRow(e));
+    if(e.date!==last){ last=e.date; wrap.appendChild(dayHead(e.date, ui.who==="fam"?null:days[e.date], fd[e.date]));
+      if(!ui.wide){ box=document.createElement("div"); box.className="daycard"; wrap.appendChild(box); } }
+    if(e.famx) box.appendChild(famxRow(e.e));
+    else if(e.ofuel) ofuelRows(e.f).forEach(r=>box.appendChild(r));
+    else box.appendChild(e.conv ? convRow(e) : entryRow(e));
   });
   return wrap;
 }
@@ -2285,6 +2420,9 @@ function viewSums(){
   const famIn=rawMonth(ui.month).filter(e=>e.col==="famin").reduce((a,e)=>a+eBase(e),0);
   const ofu=otherFuel(ui.month).reduce((a,x)=>a+toBase(fuelUZS(x.f),"UZS"),0), ct=carTotal(ui.month);
 
+  if(!ui.wide){ const d=document.createElement("div"); d.className="duo";
+    d.innerHTML='<div><span style="color:var(--green)">↓ Пришло</span><b>'+fmt(income+xin)+'</b></div><div><span style="color:var(--red)">↑ Ушло</span><b>'+fmt(spent)+'</b></div>';
+    box.appendChild(d); }
   const b1=document.createElement("div"); b1.className="block";
   b1.innerHTML="<h2>Куда ушли деньги</h2>";
   if(!spent) b1.innerHTML+='<div style="font-size:14px;color:var(--ink-soft)">Расходов за этот месяц ещё нет.</div>';
@@ -2296,7 +2434,7 @@ function viewSums(){
     b1.innerHTML+='<div class="stat"><div class="stat-top">'+
       '<div class="stat-name">'+ico(c.id,c.color,16)+c.name+'</div>'+
       '<div class="stat-val">'+fmt(val)+' <span style="color:var(--ink-faint);font-weight:400">'+pct+'%</span></div>'+
-      '</div><div class="bar"><i style="width:'+pct+'%;background:var(--ink-faint)"></i></div>'+
+      '</div><div class="bar"><i style="width:'+pct+'%;background:'+(ui.wide?"var(--ink-faint)":c.color)+'"></i></div>'+
       '<div class="stat-sub">'+sub+'</div></div>';
   });
   box.appendChild(b1);
@@ -2358,6 +2496,11 @@ function viewSums(){
     b3.appendChild(res);
   }
   box.appendChild(carBlock(ui.month));
+  if(!ui.wide){
+    const a=document.createElement("div"); a.className="block airow"; a.innerHTML='<div><b>Разбор месяца от ИИ</b><small>Что выросло и где можно сэкономить</small></div>';
+    const go=document.createElement("button"); go.className="glink"; go.id="sumAi"; go.textContent="Открыть"; go.onclick=()=>{ ui.tab="ai"; render(); window.scrollTo(0,0); };
+    a.appendChild(go); box.appendChild(a);
+  }
   const mb=document.createElement("button"); mb.type="button"; mb.className="fold mid"; mb.id="moreReports";
   mb.textContent=ui.more?"Скрыть остальные отчёты ▴":"Ещё отчёты ▾"; mb.setAttribute("aria-expanded",!!ui.more);
   mb.onclick=()=>{ ui.more=!ui.more; render(); }; box.appendChild(mb);
@@ -4528,6 +4671,7 @@ function kasPeople(){
 async function kasPull(){ if(!famOk()) return; try{ S.fam.bal=(await famRpc("family_balances",{}))||[]; cacheSave(); }catch(e){} }
 function kasBlocks(){
   const b=document.createElement("div"); b.className="block kas";
+  const people=document.createElement("div"); people.className="block";
   if(!kasOk()){ b.innerHTML='<h2>Общая касса</h2><div class="hint" style="margin:0">Касса загружается. Если не появилась — нужна связь с интернетом.</div>'; return [b]; }
   const P=kasPeople(), tot={UZS:0,USD:0}; P.forEach(x=>{ tot.UZS+=x.o.UZS; tot.USD+=x.o.USD; });
   const neg=v=>v<0?' class="neg"':"";
@@ -4535,14 +4679,16 @@ function kasBlocks(){
   b.innerHTML='<div class="famtop"><b>Общая касса</b><span class="favs">'+S.fam.members.map(m=>famAv(m,24)).join("")+'</span></div>'+
     '<div class="famk-l">Сейчас у семьи</div><div class="kas-big">'+big+'</div>'+
     (Math.round(tot.USD*100)&&Math.round(tot.UZS)?'<div class="famk-l">Всего ≈ '+fmt(kasBase(tot))+'</div>':"")+
-    '<div class="field" style="margin:14px 0 4px"><label>У кого сколько</label></div>';
+    '';
+  b.classList.add("kashero");
+  people.innerHTML='<div class="field" style="margin:0 0 4px"><label>У кого сколько</label></div>';
   P.forEach(x=>{ const me=x.m.user_id===myUid();
-    b.insertAdjacentHTML("beforeend",'<div class="fmem">'+famAv(x.m,22)+'<div class="fnm">'+escapeHtml(x.m.name)+(me?" (вы)":"")+
+    people.insertAdjacentHTML("beforeend",'<div class="fmem">'+famAv(x.m,22)+'<div class="fnm">'+escapeHtml(x.m.name)+(me?" (вы)":"")+
       '<div class="kx">'+(x.w.length?x.w.map(id=>walletById(id).short).join(", "):"не показывает остаток")+'</div></div><b>'+(x.w.length?kasTxt(x.o):"—")+'</b></div>'); });
   const set=document.createElement("button"); set.className="btn ghost"; set.style.marginTop="12px"; set.textContent="Мои кошельки в кассе"; set.onclick=openKasSet;
-  b.appendChild(set);
-  b.insertAdjacentHTML("beforeend",'<div class="hint" style="margin:10px 0 0">Здесь только остатки, чужие записи не видны. Деньги, переданные своим через «Передать», итог не меняют.</div>');
-  return [b];
+  people.appendChild(set);
+  people.insertAdjacentHTML("beforeend",'<div class="hint" style="margin:10px 0 0">Здесь только остатки, чужие записи не видны. Деньги, переданные своим через «Передать», итог не меняют.</div>');
+  return [b,people];
 }
 /* выбор своих кошельков для кассы */
 function openKasSet(){
@@ -5056,6 +5202,7 @@ document.querySelectorAll(".tab").forEach(b=>{
   b.onclick=()=>{ ui.tab=b.dataset.tab; render(); window.scrollTo(0,0); };
 });
 $("#addBtn").onclick=openAdd;
+[["#hAi","ai"],["#hMore","set"],["#hBack","book"]].forEach(([id,t])=>{ $(id).onclick=()=>{ ui.tab=t; render(); window.scrollTo(0,0); }; });
 $("#prevM").onclick=()=>{ ui.month=shiftMonth(ui.month,-1); render(); };
 $("#nextM").onclick=()=>{ ui.month=shiftMonth(ui.month,+1); render(); };
 $("#scrim").onclick=ev=>{ if(ev.target===$("#scrim")) dismissModal(); };
