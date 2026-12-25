@@ -161,6 +161,7 @@
   td.bal{font-weight:700;color:var(--green)}
   td.bal.neg{color:var(--red)}
   tfoot td{border-top:1px solid var(--rule);font-weight:700}
+  .xtb tfoot td{position:sticky;bottom:0;background:var(--card);vertical-align:top}
 
   .block{border:1px solid var(--edge);border-radius:10px;background:var(--card);padding:14px;margin-bottom:12px}
   .block h2{font-family:var(--serif);font-size:17px;margin:0 0 12px;font-weight:700}
@@ -1323,7 +1324,7 @@ function renderHeader(){
   chipCols.forEach(c=>{
     const b=document.createElement("button");
     b.className="chip"+(ui.filter===c.id?" on":"");
-    const cv=c.id==="in"?t.in+t.gift+t.alloc:c.id==="exp"?t.real+t.byt+t.lich+t.auto:t[c.id];
+    const cv=c.id==="in"?t.in+t.gift+t.alloc:c.id==="exp"?t.real+t.byt+t.lich+t.auto:c.id==="auto"&&!isRelative()?carTotal(ui.month).total:t[c.id];
     b.innerHTML=ico(c.icon||c.id,c.color,15)+'<span>'+c.short+
                 '</span> <b style="color:'+(c.id==="in"?"var(--green)":"var(--ink)")+'">'+fmtShort(cv)+'</b>';
     b.onclick=()=>{ ui.filter = ui.filter===c.id?"all":c.id; render(); };
@@ -1699,7 +1700,21 @@ function gridA(){
       '<td class="n'+(r.wrun<0?" neg":"")+'">'+fmt(r.wrun,r.cur)+'</td></tr>';
   });
   if(!rows.length) body='<tr><td colspan="9" style="text-align:center;color:var(--ink-faint);padding:22px">Нет строк под выбранные фильтры</td></tr>';
-  wrap.innerHTML='<table class="xtb"><thead>'+head+'</thead><tbody>'+body+'</tbody></table>';
+  let foot="";
+  if(rows.length){
+    const sumC={}, last={};
+    rows.forEach(r=>{ sumC[r.cur]=(sumC[r.cur]||0)+r.sum; });
+    // остаток: последний по дате остаток каждого кошелька из видимых строк, сложенный по валютам
+    rows.slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0).forEach(r=>{ last[r.walletName]=r; });
+    const bal={}; Object.values(last).forEach(r=>{ bal[r.cur]=(bal[r.cur]||0)+r.wrun; });
+    const n=k=>new Set(rows.map(r=>r[k])).size;
+    foot='<tfoot><tr><td>Итого</td><td>Статей: '+n("colName")+'</td>'+
+      '<td class="n">'+Object.keys(sumC).map(c=>(sumC[c]<0?"−":"+")+fmt(Math.abs(sumC[c]),c)).join("<br>")+'</td>'+
+      '<td>'+Object.keys(sumC).join("<br>")+'</td><td>Кошельков: '+n("walletName")+'</td><td class="n">—</td>'+
+      '<td>Записей: '+rows.length+'</td><td>—</td>'+
+      '<td class="n">'+Object.keys(bal).map(c=>fmt(bal[c],c)).join("<br>")+'</td></tr></tfoot>';
+  }
+  wrap.innerHTML='<table class="xtb"><thead>'+head+'</thead><tbody>'+body+'</tbody>'+foot+'</table>';
   wrap.querySelectorAll(".xt").forEach(el=>el.onclick=()=>{ const k=el.dataset.k;
     ui.xs = ui.xs&&ui.xs.k===k ? {k,dir:-ui.xs.dir} : {k,dir:1}; render(); });
   wrap.querySelectorAll(".xfb").forEach(el=>el.onclick=ev=>{ ev.stopPropagation(); const d=XKEYS.find(x=>x[0]===el.dataset.k); openXFilter(d[0],d[1],d[2],base); });
@@ -1712,6 +1727,11 @@ function gridA(){
   sm.innerHTML=Object.keys(cur).length ? Object.keys(cur).map(c=>'<div><b>'+(c==="USD"?"Доллары":"Сумы")+':</b> приход '+fmt(cur[c].inc,c)+' · расход '+fmt(cur[c].exp,c)+
       ' · движение с обменом и выплатами '+(cur[c].net<0?"−":"+")+fmt(Math.abs(cur[c].net),c)+'</div>').join("")
     : "Нет данных";
+  // в таблице только мои записи; если отобрана «Машина», показать и то, что оплатили другие и касса
+  if(!ui.tblAll && !isRelative() && rows.length && rows.every(r=>r.col==="auto")){
+    const ct=carTotal(ui.month);
+    if(ct.extra>0) sm.insertAdjacentHTML("beforeend",'<div><b>Всего на машину за месяц:</b> '+fmt(ct.total)+' (из них другие и касса '+fmt(ct.extra)+' — их нет в строках выше)</div>');
+  }
   box.appendChild(sm);
   return box;
 }
