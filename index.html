@@ -1323,7 +1323,7 @@ function renderHeader(){
   chipCols.forEach(c=>{
     const b=document.createElement("button");
     b.className="chip"+(ui.filter===c.id?" on":"");
-    const cv=c.id==="in"?t.in+t.gift+t.alloc:c.id==="exp"?t.real+t.byt+t.lich+t.auto:t[c.id];
+    const cv=c.id==="in"?t.in+t.gift+t.alloc:c.id==="exp"?t.real+t.byt+t.lich+t.auto:c.id==="auto"?carTotal(ui.month).total:t[c.id];
     b.innerHTML=ico(c.icon||c.id,c.color,15)+'<span>'+c.short+
                 '</span> <b style="color:'+(c.id==="in"?"var(--green)":"var(--ink)")+'">'+fmtShort(cv)+'</b>';
     b.onclick=()=>{ ui.filter = ui.filter===c.id?"all":c.id; render(); };
@@ -1369,6 +1369,17 @@ function viewBook(){
   }
   right.appendChild(cv); right.appendChild(tg);
   bar.appendChild(right); box.appendChild(bar);
+  // «Машина»: весь расход за месяц и откуда пришли деньги
+  if(ui.filter==="auto" && !isRelative()){
+    const ct=carTotal(ui.month), cb=document.createElement("div"); cb.className="block";
+    cb.innerHTML='<div class="famk-l">Машина за месяц, всего</div><div class="famk-big" style="font-size:22px;margin-bottom:6px">'+fmt(ct.total)+'</div>'+
+      kv("Из своего кармана",fmt(ct.mine))+
+      kv("Из другого кармана",fmt(ct.extra))+
+      (ct.other?kv("&nbsp;&nbsp;· бензин, оплатили другие",fmt(ct.other)):"")+
+      (ct.biz?kv("&nbsp;&nbsp;· бензин из кассы бизнеса",fmt(ct.biz)):"")+
+      '<div class="hint" style="margin-top:6px">Свой карман: записи «Машина» и твои заправки. Другой карман: заправки, где платил другой человек или касса.</div>';
+    box.appendChild(cb);
+  }
 
   let listAll=monthEntries(ui.month);
   if(ui.wallet!=="all") listAll=listAll.filter(e=> e.conv
