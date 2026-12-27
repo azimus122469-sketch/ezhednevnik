@@ -641,31 +641,78 @@
   body.wide .mhead{display:flex;gap:8px;justify-content:flex-end;padding-top:10px}
   body.wide .mhead .mt{display:none}
   body.wide .mhead #hBack{margin-right:auto}
+  /* ===== стили оформления: Земля · Облако · Стекло · Ночь · Стикеры · Космос ===== */
   /* стиль «Земля»: песок, мох, терракота (только светлая тема) */
-  html:not(.dark) body,html:not(.dark) body:not(.wide):not(.auth){
+  html.st-zemlya:not(.dark) body,html.st-zemlya:not(.dark) body:not(.wide):not(.auth){
     --paper:#EFE7DA; --paper-2:#E6DCCB; --grid:#E6DCCB; --rule:#DCD0BC; --edge:#E0D6C6;
     --ink:#2B2520; --ink-soft:#6E6358; --ink-faint:#9A8E80;
     --blue:#C2603F; --teal:#3F6E7A; --green:#4E7A45; --amber:#B07D24; --red:#B4462F; --violet:#7A5C8C; --rose:#A9566F;
     --card:#F8F3EA; --card-2:#F3ECE0; --dr-bg:#F8E6DC; --dr-bd:#E3B9A6;
     --shadow:0 1px 2px rgba(60,45,30,.05),0 6px 20px rgba(60,45,30,.07);
     --hero:#4E6B43; --card2sh:0 1px 2px rgba(60,45,30,.07)}
-  html:not(.dark) body:not(.wide) .purse{position:relative;overflow:hidden;
+  html.st-zemlya:not(.dark) body:not(.wide) .purse{position:relative;overflow:hidden;
     background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120' viewBox='0 0 240 120'%3E%3Cpath d='M0 120C50 66 110 78 240 12V120Z' fill='%23C96B4A' fill-opacity='.62'/%3E%3Cpath d='M78 120C120 88 170 92 240 58V120Z' fill='%23E0B07A' fill-opacity='.7'/%3E%3C/svg%3E") right bottom/240px 120px no-repeat,
       radial-gradient(circle at calc(100% - 46px) 42px,#F2D49B 0 15px,transparent 16px),
       linear-gradient(135deg,#5E7B4F,#3F5A36)}
-  html:not(.dark) body:not(.wide) #totalLbl,html:not(.dark) body:not(.wide) .total-sub,html:not(.dark) body:not(.wide) .prow span{color:#E6DECB}
-  html:not(.dark) body:not(.wide) .total-num{color:#FBF6EC}
-  html:not(.dark) body:not(.wide) .total-num.neg,html:not(.dark) body:not(.wide) .prow b.neg{color:#FFC7B4}
-  html:not(.dark) body:not(.wide) .prow{background:rgba(251,246,236,.12);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
-  html:not(.dark) body:not(.wide) .prow.on{border-color:#FBF6EC;background:rgba(251,246,236,.22)}
-  html:not(.dark) body:not(.wide) .prow b{color:#FBF6EC}
-  html:not(.dark) body:not(.wide) .chip.on{background:var(--blue);border-color:var(--blue);color:#FFF8EE}
-  html:not(.dark) body:not(.wide) .chip.on b{color:#FFF8EE!important}
-  html:not(.dark) body:not(.auth) .add{box-shadow:0 6px 16px rgba(194,96,63,.35)}
-  html:not(.dark) body:not(.auth) .tabbar{box-shadow:0 8px 24px rgba(60,45,30,.12)}
-  html:not(.dark) body:not(.wide) .block.kashero{background:linear-gradient(135deg,#5E7B4F,#3F5A36)}
-  html:not(.dark) body:not(.wide) .kashero .famk-l,html:not(.dark) body:not(.wide) .kashero .hint{color:#E6DECB}
-  html:not(.dark) .r-ico{background:#EFE4D2}
+  html.st-zemlya:not(.dark) body:not(.wide) #totalLbl,html.st-zemlya:not(.dark) body:not(.wide) .total-sub,html.st-zemlya:not(.dark) body:not(.wide) .prow span{color:#E6DECB}
+  html.st-zemlya:not(.dark) body:not(.wide) .total-num{color:#FBF6EC}
+  html.st-zemlya:not(.dark) body:not(.wide) .total-num.neg,html.st-zemlya:not(.dark) body:not(.wide) .prow b.neg{color:#FFC7B4}
+  html.st-zemlya:not(.dark) body:not(.wide) .prow{background:rgba(251,246,236,.12);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  html.st-zemlya:not(.dark) body:not(.wide) .prow.on{border-color:#FBF6EC;background:rgba(251,246,236,.22)}
+  html.st-zemlya:not(.dark) body:not(.wide) .prow b{color:#FBF6EC}
+  html.st-zemlya:not(.dark) body:not(.wide) .chip.on{background:var(--blue);border-color:var(--blue);color:#FFF8EE}
+  html.st-zemlya:not(.dark) body:not(.wide) .chip.on b{color:#FFF8EE!important}
+  html.st-zemlya:not(.dark) body:not(.auth) .add{box-shadow:0 6px 16px rgba(194,96,63,.35)}
+  html.st-zemlya:not(.dark) body:not(.auth) .tabbar{box-shadow:0 8px 24px rgba(60,45,30,.12)}
+  html.st-zemlya:not(.dark) body:not(.wide) .block.kashero{background:linear-gradient(135deg,#5E7B4F,#3F5A36)}
+  html.st-zemlya:not(.dark) body:not(.wide) .kashero .famk-l,html.st-zemlya:not(.dark) body:not(.wide) .kashero .hint{color:#E6DECB}
+  html.st-zemlya:not(.dark) .r-ico{background:#EFE4D2}
+  /* стиль oblako */
+  html.st-oblako:not(.dark) body,html.st-oblako:not(.dark) body:not(.wide):not(.auth){--paper:#F0EEE9; --paper-2:#E9E6DF; --grid:#ECE9E3; --rule:#E2DED6; --edge:#E4E1DA; --ink:#17181C; --ink-soft:#5F5E5A; --ink-faint:#8F8D88; --blue:#2F5BFF; --green:#1F9D6B; --red:#D23F3F; --amber:#C98216; --violet:#7A5AF8; --rose:#E5487D; --teal:#138A8A; --card:#FFFFFF; --card-2:#FAF9F6; --hero:#2140E0;}
+  html.st-oblako:not(.dark) body:not(.wide) .purse{background:radial-gradient(circle at 92% 8%,rgba(255,255,255,.14) 0 70px,transparent 71px),linear-gradient(135deg,#3D63FF,#1B2FCC)}
+  html.st-oblako:not(.dark) body:not(.wide) .chip.on{background:var(--blue);border-color:var(--blue);color:#fff}
+  html.st-oblako:not(.dark) body:not(.wide) .chip.on b{color:#fff!important}
+  html.st-oblako:not(.dark) body:not(.auth) .add{box-shadow:0 6px 16px color-mix(in srgb,var(--blue) 40%,transparent)}
+  /* стиль steklo */
+  html.st-steklo:not(.dark) body,html.st-steklo:not(.dark) body:not(.wide):not(.auth){--paper:#F4F1FB; --paper-2:#ECE7F8; --grid:#ECE7F8; --rule:#E2DBF3; --edge:#E6E0F5; --ink:#1C1830; --ink-soft:#5E5878; --ink-faint:#8C86A6; --blue:#7C5CFF; --green:#12A37A; --red:#E0434F; --amber:#E0841C; --violet:#7C5CFF; --rose:#F0508A; --teal:#14A0A0; --card:#FFFFFF; --card-2:#FBFAFE; --hero:#9A5CFF;}
+  html.st-steklo:not(.dark) body:not(.wide) .purse{background:radial-gradient(circle at 92% 8%,rgba(255,255,255,.18) 0 70px,transparent 71px),linear-gradient(135deg,#FF7A6B,#C86BFF 55%,#7C5CFF)}
+  html.st-steklo:not(.dark) body:not(.wide) .chip.on{background:var(--blue);border-color:var(--blue);color:#fff}
+  html.st-steklo:not(.dark) body:not(.wide) .chip.on b{color:#fff!important}
+  html.st-steklo:not(.dark) body:not(.auth) .add{box-shadow:0 6px 16px color-mix(in srgb,var(--blue) 40%,transparent)}
+  /* стиль noch */
+  html.st-noch.dark body,html.st-noch.dark body:not(.wide):not(.auth){--paper:#0B0D12; --paper-2:#151821; --grid:#1E2230; --rule:#262B3A; --edge:#1E2230; --ink:#F2F3F5; --ink-soft:#A1A6B3; --ink-faint:#6F7584; --blue:#C6F432; --green:#C6F432; --red:#FF6B6B; --amber:#FFB547; --violet:#B69CFF; --rose:#FF7AA8; --teal:#5AC8FA; --card:#13161E; --card-2:#10131A; --hero:#1B2030;}
+  html.st-noch.dark body:not(.wide) .purse{background:radial-gradient(circle at 88% 10%,rgba(198,244,50,.32),transparent 55%),linear-gradient(135deg,#1B2030,#11141C)}
+  html.st-noch.dark body:not(.wide) .chip.on{background:var(--blue);border-color:var(--blue);color:#0B0D12}
+  html.st-noch.dark body:not(.wide) .chip.on b{color:#0B0D12!important}
+  html.st-noch.dark body:not(.auth) .add,html.st-noch.dark body:not(.wide) .btn:not(.ghost):not(.danger),html.st-noch.dark .xfb.on{color:#0B0D12}
+  html.st-noch.dark body:not(.auth) .tab.on{color:var(--blue)}
+  html.st-noch.dark body:not(.auth) .add{box-shadow:0 6px 18px color-mix(in srgb,var(--blue) 45%,transparent)}
+  html.st-noch.dark body:not(.wide) .purse{border:1px solid rgba(255,255,255,.1)}
+  /* стиль stickers */
+  html.st-stickers:not(.dark) body,html.st-stickers:not(.dark) body:not(.wide):not(.auth){--paper:#EAF5EF; --paper-2:#DDEFE6; --grid:#DDEFE6; --rule:#CFE5DA; --edge:#D5E9DF; --ink:#13302A; --ink-soft:#4E6B63; --ink-faint:#7F9A92; --blue:#13A38B; --green:#13A38B; --red:#E0504A; --amber:#E09A1C; --violet:#7C5CFF; --rose:#E5487D; --teal:#2A8FD6; --card:#FFFFFF; --card-2:#F7FCFA; --hero:#13A38B;}
+  html.st-stickers:not(.dark) body:not(.wide) .purse{background:radial-gradient(circle at 92% 8%,rgba(255,255,255,.16) 0 70px,transparent 71px),linear-gradient(135deg,#1FC2A0,#2A8FD6)}
+  html.st-stickers:not(.dark) body:not(.wide) .chip.on{background:var(--blue);border-color:var(--blue);color:#fff}
+  html.st-stickers:not(.dark) body:not(.wide) .chip.on b{color:#fff!important}
+  html.st-stickers:not(.dark) body:not(.auth) .add{box-shadow:0 6px 16px color-mix(in srgb,var(--blue) 40%,transparent)}
+  html.st-stickers:not(.dark) body::before{content:"";position:fixed;inset:0;z-index:-1;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='210' height='210' viewBox='0 0 210 210'%3E%3Cg fill='none' stroke='%231B6B5A' stroke-opacity='.16' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform=%22translate(10 12) rotate(-12 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3v18 M16 7.5c0-1.7-1.8-2.5-4-2.5s-4 .9-4 2.6c0 3.8 8 2 8 6.1 0 1.8-1.8 2.8-4 2.8s-4-.9-4-2.6%22/%3E%3C/g%3E%3Cg transform=%22translate(70 8) rotate(10 12 12) scale(1.1)%22%3E%3Cpath d=%22M4 15l2-6h12l2 6v4H4z M7 19v2 M17 19v2 M7.5 15.5h.01 M16.5 15.5h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(130 20) rotate(-6 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 11l9-7 9 7 M5 9.5V20h14V9.5 M10 20v-5h4v5%22/%3E%3C/g%3E%3Cg transform=%22translate(40 70) rotate(15 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z%22/%3E%3C/g%3E%3Cg transform=%22translate(100 64) rotate(-18 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.6 6.7 19.4l1.2-6L3.4 9.3l6-.7z%22/%3E%3C/g%3E%3Cg transform=%22translate(160 80) rotate(8 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 4h2l2.4 11h11l2-8H7 M9 20h.01 M18 20h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(8 130) rotate(6 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12v4 M16 13.5h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(70 124) rotate(-10 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 2v4 M12 18v4 M2 12h4 M18 12h4 M5 5l2.5 2.5 M16.5 16.5L19 19 M5 19l2.5-2.5 M16.5 7.5L19 5%22/%3E%3C/g%3E%3Cg transform=%22translate(130 130) rotate(14 12 12) scale(1.1)%22%3E%3Cpath d=%22M5 20V5h9v15 M4 20h11 M5 10h9 M14 9h2l2 2v6a1.5 1.5 0 0 0 3 0v-7l-3-3%22/%3E%3C/g%3E%3Cg transform=%22translate(170 160) rotate(-14 12 12) scale(1.1)%22%3E%3Cpath d=%22M4 6h16v12H4z M4 10h16 M8 15h3%22/%3E%3C/g%3E%3Cg transform=%22translate(100 170) rotate(0 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 10h.01 M15 10h.01 M8.5 14.5c2 2 5 2 7 0%22/%3E%3C/g%3E%3Cg transform=%22translate(30 185) rotate(-20 12 12) scale(1.1)%22%3E%3Cpath d=%22M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") 0 0/210px 210px repeat,linear-gradient(160deg,#D8F2E4,#CBE8F3 55%,#F4EBCB)}
+  html.st-stickers:not(.dark) body,html.st-stickers:not(.dark) header,html.st-stickers:not(.dark) body:not(.wide) header{background:transparent}
+  html.st-stickers:not(.dark) body:not(.wide) .ledger.cards .dayhead{background:color-mix(in srgb,var(--paper) 70%,transparent);border-radius:12px;padding:6px 10px;margin:0 0 6px}
+  /* стиль kosmos */
+  html.st-kosmos.dark body,html.st-kosmos.dark body:not(.wide):not(.auth){--paper:#14122B; --paper-2:#1F1C3D; --grid:#2A2650; --rule:#332E5E; --edge:#2A2650; --ink:#F3F0FF; --ink-soft:#B3ACD9; --ink-faint:#7C75A8; --blue:#FF6FB5; --green:#5BE3B0; --red:#FF7A7A; --amber:#FFC35C; --violet:#A98BFF; --rose:#FF6FB5; --teal:#6ED3FF; --card:#1C1938; --card-2:#181633; --hero:#3A2A7A;}
+  html.st-kosmos.dark body:not(.wide) .purse{background:radial-gradient(circle at 90% 12%,rgba(255,111,181,.45),transparent 55%),linear-gradient(135deg,#3B2A86,#1B1640)}
+  html.st-kosmos.dark body:not(.wide) .chip.on{background:var(--blue);border-color:var(--blue);color:#1A0F24}
+  html.st-kosmos.dark body:not(.wide) .chip.on b{color:#1A0F24!important}
+  html.st-kosmos.dark body:not(.auth) .add,html.st-kosmos.dark body:not(.wide) .btn:not(.ghost):not(.danger),html.st-kosmos.dark .xfb.on{color:#1A0F24}
+  html.st-kosmos.dark body:not(.auth) .tab.on{color:var(--blue)}
+  html.st-kosmos.dark body:not(.auth) .add{box-shadow:0 6px 18px color-mix(in srgb,var(--blue) 45%,transparent)}
+  html.st-kosmos.dark body::before{content:"";position:fixed;inset:0;z-index:-1;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='210' height='210' viewBox='0 0 210 210'%3E%3Cg fill='none' stroke='%23FFFFFF' stroke-opacity='.10' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform=%22translate(10 12) rotate(-12 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3v18 M16 7.5c0-1.7-1.8-2.5-4-2.5s-4 .9-4 2.6c0 3.8 8 2 8 6.1 0 1.8-1.8 2.8-4 2.8s-4-.9-4-2.6%22/%3E%3C/g%3E%3Cg transform=%22translate(70 8) rotate(10 12 12) scale(1.1)%22%3E%3Cpath d=%22M4 15l2-6h12l2 6v4H4z M7 19v2 M17 19v2 M7.5 15.5h.01 M16.5 15.5h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(130 20) rotate(-6 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 11l9-7 9 7 M5 9.5V20h14V9.5 M10 20v-5h4v5%22/%3E%3C/g%3E%3Cg transform=%22translate(40 70) rotate(15 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z%22/%3E%3C/g%3E%3Cg transform=%22translate(100 64) rotate(-18 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.6 6.7 19.4l1.2-6L3.4 9.3l6-.7z%22/%3E%3C/g%3E%3Cg transform=%22translate(160 80) rotate(8 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 4h2l2.4 11h11l2-8H7 M9 20h.01 M18 20h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(8 130) rotate(6 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12v4 M16 13.5h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(70 124) rotate(-10 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 2v4 M12 18v4 M2 12h4 M18 12h4 M5 5l2.5 2.5 M16.5 16.5L19 19 M5 19l2.5-2.5 M16.5 7.5L19 5%22/%3E%3C/g%3E%3Cg transform=%22translate(130 130) rotate(14 12 12) scale(1.1)%22%3E%3Cpath d=%22M5 20V5h9v15 M4 20h11 M5 10h9 M14 9h2l2 2v6a1.5 1.5 0 0 0 3 0v-7l-3-3%22/%3E%3C/g%3E%3Cg transform=%22translate(170 160) rotate(-14 12 12) scale(1.1)%22%3E%3Cpath d=%22M4 6h16v12H4z M4 10h16 M8 15h3%22/%3E%3C/g%3E%3Cg transform=%22translate(100 170) rotate(0 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 10h.01 M15 10h.01 M8.5 14.5c2 2 5 2 7 0%22/%3E%3C/g%3E%3Cg transform=%22translate(30 185) rotate(-20 12 12) scale(1.1)%22%3E%3Cpath d=%22M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") 0 0/210px 210px repeat,radial-gradient(800px 600px at 80% 0%,#3B2A86,transparent 60%),linear-gradient(160deg,#14122B,#24163F)}
+  html.st-kosmos.dark body,html.st-kosmos.dark header,html.st-kosmos.dark body:not(.wide) header{background:transparent}
+  html.st-kosmos.dark body:not(.wide) .ledger.cards .dayhead{background:color-mix(in srgb,var(--paper) 70%,transparent);border-radius:12px;padding:6px 10px;margin:0 0 6px}
+  .stylepick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .stylepick button{position:relative;height:78px;border-radius:16px;border:2px solid var(--edge);cursor:pointer;padding:0;overflow:hidden;
+    font:inherit;font-size:12.5px;font-weight:700;display:flex;align-items:flex-end;justify-content:flex-start;background-size:cover}
+  .stylepick button span{display:block;width:100%;text-align:left;padding:6px 9px;background:linear-gradient(transparent,rgba(0,0,0,.35));color:#fff}
+  .stylepick button.on{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue)}
 </style>
 </head>
 <body class="sheet-paper">
@@ -5131,6 +5178,7 @@ function viewSignIn(err){
 /* ---------- оформление: тема и стекло ---------- */
 const K_THEME="ezh:theme", K_BGIMG="ezh:bgimg";
 const BGS={
+  pastel:"radial-gradient(700px 520px at 10% 8%,#C9B8FF,transparent 62%),radial-gradient(700px 600px at 100% 35%,#FFC9B0,transparent 62%),radial-gradient(700px 600px at 15% 95%,#B5F0DC,transparent 62%),linear-gradient(160deg,#F4F1FB,#FBF3F0)",
   aurora:"radial-gradient(900px 600px at 12% 18%,#ff8a5b99,transparent 60%),radial-gradient(800px 600px at 88% 30%,#3dd6c6aa,transparent 60%),radial-gradient(900px 700px at 50% 100%,#7c5cff99,transparent 60%),linear-gradient(160deg,#16225a,#0b3b45)",
   dusk:"radial-gradient(900px 600px at 20% 10%,#ffb36b99,transparent 60%),radial-gradient(900px 700px at 90% 60%,#e8527a88,transparent 60%),linear-gradient(160deg,#2a1b4d,#5a2a52)",
   sea:"radial-gradient(900px 600px at 80% 10%,#d6f5ee99,transparent 60%),radial-gradient(900px 700px at 10% 90%,#2bb0c999,transparent 60%),linear-gradient(160deg,#0b3a53,#1b7f96)",
@@ -5138,17 +5186,30 @@ const BGS={
 };
 const BG_NAMES={aurora:"Аврора",dusk:"Закат",sea:"Море",graphite:"Графит",custom:"Своя"};
 let TH=(()=>{ let o={}; try{ o=JSON.parse(LS.get(K_THEME)||"{}")||{}; }catch(e){}
-  return Object.assign({mode:"auto",glass:false,bg:"aurora",alpha:62,blur:16},o); })();
+  return Object.assign({mode:"auto",glass:false,bg:"aurora",alpha:62,blur:16,style:"zemlya"},o); })();
+const STYLES=[
+  ["zemlya","Земля",false,"radial-gradient(circle at 80% 25%,#F2D49B 0 9px,transparent 10px),linear-gradient(160deg,transparent 55%,#C96B4A 56% 70%,#E0B07A 71%),linear-gradient(135deg,#5E7B4F,#3F5A36)","#EFE7DA"],
+  ["oblako","Облако",false,"linear-gradient(135deg,#3D63FF,#1B2FCC)","#F0EEE9"],
+  ["steklo","Стекло",false,"linear-gradient(135deg,#FF7A6B,#C86BFF 55%,#7C5CFF)","#F4F1FB"],
+  ["noch","Ночь",true,"radial-gradient(circle at 80% 20%,rgba(198,244,50,.6),transparent 50%),linear-gradient(135deg,#1B2030,#0B0D12)","#0B0D12"],
+  ["stickers","Стикеры",false,"STK_L","#EAF5EF"],
+  ["kosmos","Космос",true,"STK_D","#14122B"]
+];
+const STK_L="url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='210' height='210' viewBox='0 0 210 210'%3E%3Cg fill='none' stroke='%231B6B5A' stroke-opacity='.35' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform=%22translate(10 12) rotate(-12 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3v18 M16 7.5c0-1.7-1.8-2.5-4-2.5s-4 .9-4 2.6c0 3.8 8 2 8 6.1 0 1.8-1.8 2.8-4 2.8s-4-.9-4-2.6%22/%3E%3C/g%3E%3Cg transform=%22translate(70 8) rotate(10 12 12) scale(1.1)%22%3E%3Cpath d=%22M4 15l2-6h12l2 6v4H4z M7 19v2 M17 19v2 M7.5 15.5h.01 M16.5 15.5h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(130 20) rotate(-6 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 11l9-7 9 7 M5 9.5V20h14V9.5 M10 20v-5h4v5%22/%3E%3C/g%3E%3Cg transform=%22translate(40 70) rotate(15 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z%22/%3E%3C/g%3E%3Cg transform=%22translate(100 64) rotate(-18 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.6 6.7 19.4l1.2-6L3.4 9.3l6-.7z%22/%3E%3C/g%3E%3Cg transform=%22translate(160 80) rotate(8 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 4h2l2.4 11h11l2-8H7 M9 20h.01 M18 20h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(8 130) rotate(6 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12v4 M16 13.5h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(70 124) rotate(-10 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 2v4 M12 18v4 M2 12h4 M18 12h4 M5 5l2.5 2.5 M16.5 16.5L19 19 M5 19l2.5-2.5 M16.5 7.5L19 5%22/%3E%3C/g%3E%3Cg transform=%22translate(130 130) rotate(14 12 12) scale(1.1)%22%3E%3Cpath d=%22M5 20V5h9v15 M4 20h11 M5 10h9 M14 9h2l2 2v6a1.5 1.5 0 0 0 3 0v-7l-3-3%22/%3E%3C/g%3E%3Cg transform=%22translate(170 160) rotate(-14 12 12) scale(1.1)%22%3E%3Cpath d=%22M4 6h16v12H4z M4 10h16 M8 15h3%22/%3E%3C/g%3E%3Cg transform=%22translate(100 170) rotate(0 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 10h.01 M15 10h.01 M8.5 14.5c2 2 5 2 7 0%22/%3E%3C/g%3E%3Cg transform=%22translate(30 185) rotate(-20 12 12) scale(1.1)%22%3E%3Cpath d=%22M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\") 0 0/105px 105px,linear-gradient(160deg,#D8F2E4,#CBE8F3 55%,#F4EBCB)", STK_D="url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='210' height='210' viewBox='0 0 210 210'%3E%3Cg fill='none' stroke='%23FFFFFF' stroke-opacity='.3' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform=%22translate(10 12) rotate(-12 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3v18 M16 7.5c0-1.7-1.8-2.5-4-2.5s-4 .9-4 2.6c0 3.8 8 2 8 6.1 0 1.8-1.8 2.8-4 2.8s-4-.9-4-2.6%22/%3E%3C/g%3E%3Cg transform=%22translate(70 8) rotate(10 12 12) scale(1.1)%22%3E%3Cpath d=%22M4 15l2-6h12l2 6v4H4z M7 19v2 M17 19v2 M7.5 15.5h.01 M16.5 15.5h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(130 20) rotate(-6 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 11l9-7 9 7 M5 9.5V20h14V9.5 M10 20v-5h4v5%22/%3E%3C/g%3E%3Cg transform=%22translate(40 70) rotate(15 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z%22/%3E%3C/g%3E%3Cg transform=%22translate(100 64) rotate(-18 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.6 6.7 19.4l1.2-6L3.4 9.3l6-.7z%22/%3E%3C/g%3E%3Cg transform=%22translate(160 80) rotate(8 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 4h2l2.4 11h11l2-8H7 M9 20h.01 M18 20h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(8 130) rotate(6 12 12) scale(1.1)%22%3E%3Cpath d=%22M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12v4 M16 13.5h.01%22/%3E%3C/g%3E%3Cg transform=%22translate(70 124) rotate(-10 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 2v4 M12 18v4 M2 12h4 M18 12h4 M5 5l2.5 2.5 M16.5 16.5L19 19 M5 19l2.5-2.5 M16.5 7.5L19 5%22/%3E%3C/g%3E%3Cg transform=%22translate(130 130) rotate(14 12 12) scale(1.1)%22%3E%3Cpath d=%22M5 20V5h9v15 M4 20h11 M5 10h9 M14 9h2l2 2v6a1.5 1.5 0 0 0 3 0v-7l-3-3%22/%3E%3C/g%3E%3Cg transform=%22translate(170 160) rotate(-14 12 12) scale(1.1)%22%3E%3Cpath d=%22M4 6h16v12H4z M4 10h16 M8 15h3%22/%3E%3C/g%3E%3Cg transform=%22translate(100 170) rotate(0 12 12) scale(1.1)%22%3E%3Cpath d=%22M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 10h.01 M15 10h.01 M8.5 14.5c2 2 5 2 7 0%22/%3E%3C/g%3E%3Cg transform=%22translate(30 185) rotate(-20 12 12) scale(1.1)%22%3E%3Cpath d=%22M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\") 0 0/105px 105px,linear-gradient(160deg,#3B2A86,#14122B)";
+
 const thSave=()=>LS.set(K_THEME,JSON.stringify(TH));
-const thDark=()=>TH.mode==="dark"||(TH.mode==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);
+const thStyle=()=>STYLES.find(x=>x[0]===TH.style)||STYLES[0];
+const thDark=()=>thStyle()[2]||TH.mode==="dark"||(TH.mode==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);
 function applyTheme(){
   const h=document.documentElement, dark=thDark();
-  h.classList.toggle("dark",dark); h.classList.toggle("glass",!!TH.glass);
+  const st=thStyle(), stk=st[0]==="steklo"&&!dark;
+  STYLES.forEach(x=>h.classList.toggle("st-"+x[0],x[0]===st[0]));
+  h.classList.toggle("dark",dark); h.classList.toggle("glass",!!TH.glass||stk);
   h.style.setProperty("--ga",TH.alpha+"%"); h.style.setProperty("--gb",TH.blur+"px");
-  let bg=BGS[TH.bg]||BGS.aurora;
+  let bg=stk&&!TH.glass?BGS.pastel:(BGS[TH.bg]||BGS.aurora);
   if(TH.bg==="custom"){ const d=LS.get(K_BGIMG); if(d) bg='url("'+d+'")'; }
   h.style.setProperty("--bgimg",bg);
-  const m=document.querySelector('meta[name="theme-color"]'); if(m) m.setAttribute("content",dark?"#11161C":"#EFE7DA");
+  const m=document.querySelector('meta[name="theme-color"]'); if(m) m.setAttribute("content",st[2]||!dark?st[4]:"#11161C");
 }
 if(window.matchMedia) try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{ if(TH.mode==="auto") applyTheme(); }); }catch(e){}
 function pickBtns(list,cur,fn,cls){
@@ -5159,6 +5220,14 @@ function pickBtns(list,cur,fn,cls){
 }
 function themeBlock(){
   const b=document.createElement("div"); b.className="block"; b.innerHTML="<h2>Оформление</h2>";
+  const f0=document.createElement("div"); f0.className="field"; f0.innerHTML="<label>Стиль</label>";
+  const sp=document.createElement("div"); sp.className="stylepick";
+  STYLES.forEach(([k,t,dk,prev])=>{ const x=document.createElement("button"); x.className=thStyle()[0]===k?"on":"";
+    x.style.background=prev==="STK_L"?STK_L:prev==="STK_D"?STK_D:prev; x.innerHTML="<span>"+t+"</span>";
+    x.onclick=()=>{ TH.style=k; thSave(); applyTheme(); render(); }; sp.appendChild(x); });
+  f0.appendChild(sp);
+  const fh=document.createElement("div"); fh.className="hint"; fh.textContent="«Ночь» и «Космос» всегда тёмные. Остальные стили светлые, а при тёмной теме ниже становятся тёмными.";
+  f0.appendChild(fh); b.appendChild(f0);
   const f1=document.createElement("div"); f1.className="field"; f1.innerHTML="<label>Тема</label>";
   f1.appendChild(pickBtns([["auto","Как на устройстве"],["light","Светлая"],["dark","Тёмная"]],TH.mode,k=>{ TH.mode=k; thSave(); applyTheme(); render(); }));
   b.appendChild(f1);
