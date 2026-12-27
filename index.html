@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#F6F7FA">
+<meta name="theme-color" content="#EFE7DA">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -641,6 +641,31 @@
   body.wide .mhead{display:flex;gap:8px;justify-content:flex-end;padding-top:10px}
   body.wide .mhead .mt{display:none}
   body.wide .mhead #hBack{margin-right:auto}
+  /* стиль «Земля»: песок, мох, терракота (только светлая тема) */
+  html:not(.dark) body,html:not(.dark) body:not(.wide):not(.auth){
+    --paper:#EFE7DA; --paper-2:#E6DCCB; --grid:#E6DCCB; --rule:#DCD0BC; --edge:#E0D6C6;
+    --ink:#2B2520; --ink-soft:#6E6358; --ink-faint:#9A8E80;
+    --blue:#C2603F; --teal:#3F6E7A; --green:#4E7A45; --amber:#B07D24; --red:#B4462F; --violet:#7A5C8C; --rose:#A9566F;
+    --card:#F8F3EA; --card-2:#F3ECE0; --dr-bg:#F8E6DC; --dr-bd:#E3B9A6;
+    --shadow:0 1px 2px rgba(60,45,30,.05),0 6px 20px rgba(60,45,30,.07);
+    --hero:#4E6B43; --card2sh:0 1px 2px rgba(60,45,30,.07)}
+  html:not(.dark) body:not(.wide) .purse{position:relative;overflow:hidden;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120' viewBox='0 0 240 120'%3E%3Cpath d='M0 120C50 66 110 78 240 12V120Z' fill='%23C96B4A' fill-opacity='.62'/%3E%3Cpath d='M78 120C120 88 170 92 240 58V120Z' fill='%23E0B07A' fill-opacity='.7'/%3E%3C/svg%3E") right bottom/240px 120px no-repeat,
+      radial-gradient(circle at calc(100% - 46px) 42px,#F2D49B 0 15px,transparent 16px),
+      linear-gradient(135deg,#5E7B4F,#3F5A36)}
+  html:not(.dark) body:not(.wide) #totalLbl,html:not(.dark) body:not(.wide) .total-sub,html:not(.dark) body:not(.wide) .prow span{color:#E6DECB}
+  html:not(.dark) body:not(.wide) .total-num{color:#FBF6EC}
+  html:not(.dark) body:not(.wide) .total-num.neg,html:not(.dark) body:not(.wide) .prow b.neg{color:#FFC7B4}
+  html:not(.dark) body:not(.wide) .prow{background:rgba(251,246,236,.12);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  html:not(.dark) body:not(.wide) .prow.on{border-color:#FBF6EC;background:rgba(251,246,236,.22)}
+  html:not(.dark) body:not(.wide) .prow b{color:#FBF6EC}
+  html:not(.dark) body:not(.wide) .chip.on{background:var(--blue);border-color:var(--blue);color:#FFF8EE}
+  html:not(.dark) body:not(.wide) .chip.on b{color:#FFF8EE!important}
+  html:not(.dark) body:not(.auth) .add{box-shadow:0 6px 16px rgba(194,96,63,.35)}
+  html:not(.dark) body:not(.auth) .tabbar{box-shadow:0 8px 24px rgba(60,45,30,.12)}
+  html:not(.dark) body:not(.wide) .block.kashero{background:linear-gradient(135deg,#5E7B4F,#3F5A36)}
+  html:not(.dark) body:not(.wide) .kashero .famk-l,html:not(.dark) body:not(.wide) .kashero .hint{color:#E6DECB}
+  html:not(.dark) .r-ico{background:#EFE4D2}
 </style>
 </head>
 <body class="sheet-paper">
@@ -5123,7 +5148,7 @@ function applyTheme(){
   let bg=BGS[TH.bg]||BGS.aurora;
   if(TH.bg==="custom"){ const d=LS.get(K_BGIMG); if(d) bg='url("'+d+'")'; }
   h.style.setProperty("--bgimg",bg);
-  const m=document.querySelector('meta[name="theme-color"]'); if(m) m.setAttribute("content",dark?"#11161C":"#F6F7FA");
+  const m=document.querySelector('meta[name="theme-color"]'); if(m) m.setAttribute("content",dark?"#11161C":"#EFE7DA");
 }
 if(window.matchMedia) try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{ if(TH.mode==="auto") applyTheme(); }); }catch(e){}
 function pickBtns(list,cur,fn,cls){
