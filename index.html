@@ -715,6 +715,13 @@
     font:inherit;font-size:12.5px;font-weight:700;display:flex;align-items:flex-end;justify-content:flex-start;background-size:cover}
   .stylepick button span{display:block;width:100%;text-align:left;padding:6px 9px;background:linear-gradient(transparent,rgba(0,0,0,.35));color:#fff}
   .stylepick button.on{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue)}
+  /* полоска «Вышла новая версия» */
+  .updbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));z-index:60;
+    width:calc(100% - 28px);max-width:560px;display:flex;align-items:center;gap:10px;padding:10px 10px 10px 16px;border-radius:18px;
+    background:var(--ink);color:var(--card);box-shadow:0 10px 30px rgba(0,0,0,.25);font-size:14px;font-weight:600}
+  .updbar span{flex:1}
+  .updbar button{border:none;border-radius:12px;padding:10px 16px;font:inherit;font-weight:700;background:var(--blue);color:#fff;cursor:pointer}
+  .updbar .x{background:transparent;color:inherit;opacity:.7;padding:10px 8px}
 </style>
 </head>
 <body class="sheet-paper">
@@ -5358,9 +5365,25 @@ setInterval(()=>{
   aiTick++; if(ui.tab==="ai" || aiTick%6===0) aiPull();
 },10000);
 
+function showUpdateBar(){
+  if(document.querySelector(".updbar")) return;
+  const b=document.createElement("div"); b.className="updbar";
+  b.innerHTML='<span>Вышла новая версия ежедневника</span>';
+  const go=document.createElement("button"); go.textContent="Обновить"; go.onclick=()=>location.reload();
+  const x=document.createElement("button"); x.className="x"; x.setAttribute("aria-label","Позже"); x.textContent="×"; x.onclick=()=>b.remove();
+  b.appendChild(go); b.appendChild(x); document.body.appendChild(b);
+}
+if("serviceWorker" in navigator){
+  let hadCtl=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{ if(hadCtl) showUpdateBar(); hadCtl=true; });
+}
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   window.addEventListener("load",()=>{
     navigator.serviceWorker.register("./sw.js").then(reg=>{
+      // проверять новую версию, когда приложение снова открыли, и раз в полчаса
+      const chk=()=>{ try{ reg.update().catch(()=>{}); }catch(e){} };
+      document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") chk(); });
+      setInterval(chk,30*60*1000);
       if("periodicSync" in reg){
         reg.periodicSync.register("ezh-daily",{minInterval:12*60*60*1000}).catch(()=>{});
       }
