@@ -722,6 +722,43 @@
   .updbar span{flex:1}
   .updbar button{border:none;border-radius:12px;padding:10px 16px;font:inherit;font-weight:700;background:var(--blue);color:#fff;cursor:pointer}
   .updbar .x{background:transparent;color:inherit;opacity:.7;padding:10px 8px}
+
+  /* голосовой помощник */
+  .vabtn{display:flex;align-items:center;justify-content:center;font-size:0}
+  .vabtn svg{width:22px;height:22px}
+  body:not(.auth) .vabtn{order:3}
+  .vash{position:fixed;inset:0;z-index:70;background:color-mix(in srgb,var(--ink) 35%,transparent);display:flex;align-items:flex-end;justify-content:center}
+  .vash[hidden]{display:none}
+  .vabox{width:100%;max-width:620px;height:min(92vh,760px);background:var(--paper);border-radius:24px 24px 0 0;display:flex;flex-direction:column;
+    padding:14px 14px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -10px 30px rgba(0,0,0,.18)}
+  body.wide .vabox{border-radius:20px;margin-bottom:4vh;height:min(86vh,760px)}
+  .vahead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+  .vahead b{font-family:var(--serif);font-size:19px}
+  .vaprov{font-size:12px;color:var(--ink-faint);flex:1}
+  .vasnd{border:1px solid var(--edge);background:var(--card);color:var(--ink-soft);border-radius:10px;font:inherit;font-size:12.5px;padding:6px 10px;cursor:pointer;min-height:36px}
+  .valist{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:4px 2px 8px}
+  .valist .cb.live{opacity:.65;font-style:italic}
+  .vacard{border:1px solid var(--edge);background:var(--card);border-radius:14px;padding:10px 12px;margin:4px 0 6px;font-size:14px}
+  .vacard.ready{border-color:var(--blue);box-shadow:0 0 0 2px color-mix(in srgb,var(--blue) 18%,transparent)}
+  .vacard .vct{font-weight:700;margin-bottom:6px;font-size:13px;color:var(--ink-soft)}
+  .vacard .vrow{display:flex;justify-content:space-between;gap:12px;padding:2px 0}
+  .vacard .vrow span{color:var(--ink-soft)} .vacard .vrow b{text-align:right;font-weight:600}
+  .vacard .abtns .btn{flex:1;margin:0}
+  .vastat{min-height:20px;font-size:13px;color:var(--ink-soft);text-align:center;margin:4px 0}
+  .vactl{display:flex;gap:8px;margin-bottom:10px}
+  .vactl input{flex:1;font-size:16px}
+  .vactl .aigo{padding:0 14px;min-height:44px}
+  .vabig{align-self:center;width:76px;height:76px;border-radius:50%;border:none;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;
+    box-shadow:0 6px 18px color-mix(in srgb,var(--blue) 40%,transparent)}
+  .vabig.rec{background:var(--red);animation:aipulse 1.1s ease-in-out infinite}
+  .vabig.busy{opacity:.55}
+  .vabig:focus-visible,.vasnd:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+  .vakey .two{display:flex;gap:6px;align-items:center} .vakey .two input{flex:1;min-width:0}
+  .vaok{font-weight:500;color:var(--green);font-size:12.5px;margin-left:6px}
+  .chk{display:flex;gap:8px;align-items:center;font-size:14px;margin:10px 0 2px;cursor:pointer}
+  .chk input{width:20px;height:20px}
+  body.vaopen{overflow:hidden}
+  @media (prefers-reduced-motion:reduce){.vabig.rec{animation:none}}
 </style>
 </head>
 <body class="sheet-paper">
@@ -769,6 +806,7 @@
   <button class="tab" data-tab="fam"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6.5 6.5 0 0 0-3-5.5"/></svg>Семья<span class="tbadge" id="famBadge" hidden></span></button>
   <button class="tab" data-tab="ai">ИИ<span class="badge" id="aiBadge" hidden></span></button>
   <button class="tab" data-tab="set">Ещё</button>
+  <button class="add vabtn" id="vaBtn" aria-label="Голосовой помощник"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg></button>
   <button class="add" id="addBtn" aria-label="Добавить">+</button>
 </div>
 
@@ -1035,7 +1073,8 @@ async function pullAll(){
     S.settings = { starts:s.starts||{}, base:s.base_cur||"USD", rate:Number(s.rate)||12600,
       rateSource:s.rate_source||"cbu", notifyTime:s.notify_time||"21:00", checks:s.checks||{},
       payPct:Number(s.pay_pct)||10, payBase:s.pay_base||"all",
-      budgets:s.budgets||{}, kassaW:Array.isArray(s.kassa_wallets)?s.kassa_wallets:null, aiModel:s.ai_model==="terra"?"terra":"luna", aiLimit:s.ai_daily_limit==null?1:Number(s.ai_daily_limit) };
+      budgets:s.budgets||{}, kassaW:Array.isArray(s.kassa_wallets)?s.kassa_wallets:null, aiModel:s.ai_model==="terra"?"terra":"luna", aiLimit:s.ai_daily_limit==null?1:Number(s.ai_daily_limit),
+      aiStyle:typeof s.ai_style==="string"?s.ai_style:"", aiVoice:["young","ring","soft"].includes(s.ai_voice)?s.ai_voice:"young", aiPaid:s.ai_paid!==false };
   } else { await pushSettings(); }
   /* семья после настроек: участнику курс задаёт главный */
   try{ await famPull(); }catch(e){ if(e.status!==404) toast("Не загрузилась семья. Показаны сохранённые данные."); }
@@ -1343,6 +1382,7 @@ function renderMHead(){
   const bd=$("#aiBadge"); $("#hAiDot").hidden=!bd||bd.hidden;
   document.querySelector(".purse").hidden = !ui.wide && ui.tab!=="book";
   $("#addBtn").hidden = ui.tab==="set"||ui.tab==="ai";
+  $("#vaBtn").hidden = ui.tab==="set"||ui.tab==="ai";
 }
 function renderSync(){
   const el=$("#sync"); el.className="sync ok"; el.innerHTML="";
@@ -2745,6 +2785,7 @@ function viewSettings(){
   if(!isRelative()) box.appendChild(viewModeBlock());
   box.appendChild(themeBlock());
 
+  box.appendChild(vaSettingsBlock());
   return box;
 }
 
@@ -2963,6 +3004,379 @@ function aiDrawConn(){
   box.querySelector("#aiMake").onclick=aiCreateToken;
   const cu=box.querySelector("#aiCopyUrl"); if(cu) cu.onclick=()=>aiCopy(AI_BASE+"?token="+AI.newToken);
   const ct=box.querySelector("#aiCopyTok"); if(ct) ct.onclick=()=>aiCopy(AI.newToken);
+}
+
+/* ---------- голосовой помощник ----------
+   Кнопка с микрофоном внизу открывает разговор. Помощник здоровается, слушает, доспрашивает всё нужное для записи,
+   в конце зачитывает итог и спрашивает «Записывать?». Запись делает приложение, и только после «да»
+   (голосом или кнопкой). Запись помечается source="ai", в ленте видна как «✦ помощник».
+   Мозги и голос — на сервере (ezh-mcp/voice и ezh-mcp/tts) по ключам из настроек; правила записи постоянные,
+   промпт пользователя меняет только манеру. Распознавание речи — браузерное, без него запись уходит на сервер. */
+const VA_VOICE_NAMES={young:"Юная",ring:"Звонкая",soft:"Мягкая"};
+const VA_KEYS=[
+  ["gemini","Gemini","бесплатный, нужен и для голоса. Берётся в aistudio.google.com"],
+  ["groq","Groq","бесплатный, запасной. console.groq.com"],
+  ["cerebras","Cerebras","бесплатный, запасной. cloud.cerebras.ai"],
+  ["mistral","Mistral","бесплатный, запасной. console.mistral.ai"],
+  ["openrouter","OpenRouter","бесплатные модели, запасной. openrouter.ai"],
+  ["openai","OpenAI (платный)","тратит деньги, идёт последним. platform.openai.com"]
+];
+const VA_GREET=["Привет! Готов внести данные. Что вносим?","Привет! Слушаю. Что записываем?","Готов внести данные. Что вносим?"];
+const VA_MON=["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+let VA={open:false,msgs:[],draft:null,stage:"ask",busy:false,listening:false,speaking:false,sound:true,rec:null,player:null,keyList:null,gen:0};
+
+function vaDemo(){ return window.__vaDemo||null; }
+function vaWords(t){ return String(t||"").toLowerCase().replace(/ё/g,"е").replace(/[^a-zа-я0-9\s-]/g," ").split(/\s+/).filter(Boolean); }
+const VA_YES=new Set(["да","ага","угу","ок","окей","хорошо","верно","правильно","записывай","записывайте","запиши","записать","пиши","вноси","внеси","давай","подтверждаю","конечно","точно","yes"]);
+const VA_FILL=new Set(["все","всё","так","да-да","можно","пожалуйста","уже","это","вот","ну","и","верно","правильно","отлично","супер"]);
+function vaIsYes(t){ const w=vaWords(t); if(!w.length||w.length>6) return false;
+  if(w.some(x=>x==="нет"||x==="не"||/^\d/.test(x))) return false;
+  return w.some(x=>VA_YES.has(x)) && w.every(x=>VA_YES.has(x)||VA_FILL.has(x)); }
+function vaIsBye(t){ const w=vaWords(t); return w.length>0 && w.length<=4 && w.every(x=>["нет","не","все","всё","хватит","ничего","пока","спасибо","закончили","конец","стоп","надо"].includes(x)); }
+
+function vaNorm(x){
+  x=x&&typeof x==="object"?x:{};
+  const rel=isRelative(), cats=rel?relCats():[];
+  const d={kind:null,col:null,cat:"",amount:null,cur:null,wallet:null,date:todayISO(),note:"",payer:null,who:"",liters:null,station:""};
+  if(["expense","income","fuel"].includes(x.kind)) d.kind=x.kind;
+  const a=Number(String(x.amount==null?"":x.amount).replace(/\s/g,"").replace(",","."));
+  if(a>0&&isFinite(a)) d.amount=Math.round(a*100)/100;
+  if(x.cur==="UZS"||x.cur==="USD") d.cur=x.cur;
+  if(WALLETS.some(w=>w.id===x.wallet)) d.wallet=x.wallet;
+  if(typeof x.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x.date)) d.date=x.date;
+  d.note=typeof x.note==="string"?x.note.trim().slice(0,80):"";
+  if(["me","other","kassa"].includes(x.payer)) d.payer=x.payer;
+  d.who=typeof x.who==="string"?x.who.trim().slice(0,40):"";
+  const l=Number(String(x.liters==null?"":x.liters).replace(",","."));
+  if(l>0&&l<500) d.liters=Math.round(l*10)/10;
+  d.station=typeof x.station==="string"?x.station.trim().slice(0,40):"";
+  if(rel&&d.kind==="fuel"){ d.kind="expense"; d.cat="Транспорт"; }
+  if(d.kind==="fuel") d.col="auto";
+  else if(d.kind==="income"){ if(isInc(x.col)) d.col=x.col; }
+  else if(d.kind==="expense"){
+    if(rel){ if(!d.cat&&cats.includes(x.cat)) d.cat=x.cat; d.col="byt"; }
+    else if(["real","byt","lich","auto"].includes(x.col)) d.col=x.col;
+  }
+  if(!d.cur&&d.wallet) d.cur=walletById(d.wallet).cur;
+  if(!d.cur&&d.amount>=1000) d.cur="UZS";
+  // кошелёк в другой валюте, чем сумма: переспросим кошелёк
+  if(d.wallet&&d.cur&&walletById(d.wallet).cur!==d.cur) d.wallet=null;
+  if(d.kind==="fuel"&&d.payer&&d.payer!=="me") d.wallet=null;
+  return d;
+}
+function vaMissing(d){
+  const m=[]; if(!d) return ["kind"];
+  if(!d.kind) m.push("kind");
+  if(!(d.amount>0)) m.push("amount"); else if(!d.cur) m.push("cur");
+  if(d.kind==="income"&&!d.col) m.push("colin");
+  if(d.kind==="expense"&&(isRelative()?!d.cat:!d.col)) m.push(isRelative()?"cat":"col");
+  if(d.kind==="fuel"&&!d.payer) m.push("payer");
+  if(!d.wallet&&!(d.kind==="fuel"&&d.payer&&d.payer!=="me")) m.push("wallet");
+  return m;
+}
+function vaQuestion(k,d){
+  if(k==="cat"){ const c=relCats().slice(0,4); return "На что это: "+c.join(", ")+" или другое?"; }
+  return {kind:"Это расход, приход или заправка?",amount:"Какая сумма?",cur:"Это сумы или доллары?",
+    col:"В какую статью: быт, личное, реализация или машина?",colin:"Это доход от дел, подарок или тебе выделили деньги?",
+    payer:"Ты сам платил?",wallet:d&&d.kind==="income"?"Куда пришли деньги: наличкой или на карту?":"Наличкой или картой?"}[k]||"Уточни, пожалуйста.";
+}
+function vaDateWords(iso){
+  const t=todayISO(); if(iso===t) return "сегодня";
+  const y=new Date(t+"T12:00:00"); y.setDate(y.getDate()-1);
+  const yi=y.getFullYear()+"-"+String(y.getMonth()+1).padStart(2,"0")+"-"+String(y.getDate()).padStart(2,"0");
+  if(iso===yi) return "вчера";
+  return Number(iso.slice(8,10))+" "+VA_MON[Number(iso.slice(5,7))-1]+(iso.slice(0,4)!==t.slice(0,4)?" "+iso.slice(0,4):"");
+}
+function vaMoney(d){ return fmt(d.amount,d.cur||"UZS"); }
+function vaParts(d){
+  const p=[];
+  if(d.kind==="fuel"){
+    p.push(["Что","заправка"]); p.push(["Сумма",vaMoney(d)]);
+    if(d.liters) p.push(["Литры",String(d.liters).replace(".",",")+" л"]);
+    if(d.station) p.push(["АЗС",d.station]);
+    p.push(["Платил",d.payer==="me"?"сам":d.payer==="kassa"?"касса":(d.who?d.who:"другой человек")]);
+    if(d.payer==="me") p.push(["Кошелёк",walletById(d.wallet).name]);
+  }else{
+    const cn=d.kind==="income"?(colById(d.col)||{}).name:(isRelative()?d.cat:(colById(d.col)||{}).name);
+    p.push(["Что",(d.kind==="income"?"приход":"расход")+(cn?" «"+cn+"»":"")]); p.push(["Сумма",vaMoney(d)]);
+    if(d.wallet) p.push(["Кошелёк",walletById(d.wallet).name]);
+  }
+  p.push(["Дата",vaDateWords(d.date)]);
+  if(d.note) p.push(["Заметка",d.note]);
+  return p;
+}
+function vaSummary(d){
+  const w=x=>x.charAt(0).toLowerCase()+x.slice(1);
+  const said=vaParts(d).map(([k,v])=>k==="Что"?v:k==="Литры"?v.replace(/ л$/," литров"):k==="АЗС"?"АЗС "+v:k==="Кошелёк"?w(v):
+    k==="Платил"?(d.payer==="me"?"платил ты сам":d.payer==="kassa"?"из кассы":"платил "+v):k==="Заметка"?"«"+v+"»":v);
+  return "Итак: "+said.join(", ")+". Записывать?";
+}
+
+/* ---- окно разговора ---- */
+function vaEnsureSheet(){
+  let s=document.getElementById("vaSheet"); if(s) return s;
+  s=document.createElement("div"); s.id="vaSheet"; s.className="vash"; s.hidden=true;
+  s.innerHTML='<div class="vabox" role="dialog" aria-label="Голосовой помощник">'+
+    '<div class="vahead"><b>Помощник</b><span class="vaprov" id="vaProv"></span>'+
+      '<button type="button" class="vasnd" id="vaSnd" aria-label="Звук"></button>'+
+      '<button type="button" class="mclose" id="vaClose" aria-label="Закрыть">×</button></div>'+
+    '<div class="valist" id="vaList" aria-live="polite"></div>'+
+    '<div id="vaCard"></div>'+
+    '<div class="vastat" id="vaStat"></div>'+
+    '<div class="vactl"><input id="vaText" placeholder="Или напиши здесь" autocomplete="off">'+
+      '<button type="button" class="aigo" id="vaSend">Отправить</button></div>'+
+    '<button type="button" class="vabig" id="vaMicBig" aria-label="Говорить">'+ICO_MIC.replace(/width="20" height="20"/,'width="34" height="34"')+'</button>'+
+  '</div>';
+  document.body.appendChild(s);
+  s.querySelector("#vaClose").onclick=vaClose;
+  s.querySelector("#vaSnd").onclick=()=>{ VA.sound=!VA.sound; LS.set("ezh:vaSound",VA.sound?"1":"0"); if(!VA.sound) vaStopSpeak(); vaDrawSnd(); };
+  s.querySelector("#vaMicBig").onclick=vaMicTap;
+  const inp=s.querySelector("#vaText");
+  const send=()=>{ const v=inp.value.trim(); if(!v) return; inp.value=""; vaStopListen(); vaStopSpeak(); vaUser(v); };
+  s.querySelector("#vaSend").onclick=send;
+  inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); send(); } });
+  return s;
+}
+function vaDrawSnd(){ const b=document.getElementById("vaSnd"); if(b) b.textContent=VA.sound?"Звук: вкл":"Звук: выкл"; }
+function vaStatus(t){ const e=document.getElementById("vaStat"); if(e) e.textContent=t||"";
+  const m=document.getElementById("vaMicBig"); if(m){ m.classList.toggle("rec",VA.listening); m.classList.toggle("busy",VA.busy); } }
+function vaBubble(role,text){
+  const l=document.getElementById("vaList"); if(!l) return null;
+  const b=document.createElement("div"); b.className="cb"+(role==="user"?" me":""); b.textContent=text; l.appendChild(b);
+  l.scrollTop=l.scrollHeight; return b;
+}
+function vaDrawCard(){
+  const c=document.getElementById("vaCard"); if(!c) return;
+  const d=VA.draft; c.innerHTML="";
+  if(!d||(!d.kind&&!d.amount)) return;
+  const box=document.createElement("div"); box.className="vacard"+(VA.stage==="confirm"?" ready":"");
+  const miss=vaMissing(d);
+  const rows=vaParts(d).map(([k,v])=>'<div class="vrow"><span>'+escapeHtml(k)+'</span><b>'+escapeHtml(v)+'</b></div>').join("");
+  box.innerHTML='<div class="vct">'+(VA.stage==="confirm"?"Готово к записи":"Черновик записи")+'</div>'+rows+
+    (miss.length&&VA.stage!=="confirm"?'<div class="hint" style="margin:6px 0 0">Ещё нужно: '+escapeHtml(miss.map(k=>({kind:"вид",amount:"сумма",cur:"валюта",col:"статья",colin:"вид прихода",cat:"статья",payer:"кто платил",wallet:"кошелёк"}[k])).join(", "))+'</div>':"");
+  if(VA.stage==="confirm"){
+    const r=document.createElement("div"); r.className="abtns"; r.style.marginTop="10px";
+    const ok=document.createElement("button"); ok.className="btn"; ok.textContent="Записать"; ok.onclick=()=>{ vaStopListen(); vaStopSpeak(); vaBubble("user","Да"); vaWrite(); };
+    const no=document.createElement("button"); no.className="btn ghost"; no.textContent="Отменить"; no.onclick=()=>{ vaStopListen(); vaStopSpeak(); vaReset("Хорошо, не записываю. Что вносим?"); };
+    r.appendChild(ok); r.appendChild(no); box.appendChild(r);
+  }
+  c.appendChild(box);
+}
+function vaOpen(){
+  if(!session){ toast("Сначала войди в приложение"); return; }
+  closeModalRaw(); aiStop();
+  const s=vaEnsureSheet(); s.hidden=false; document.body.classList.add("vaopen");
+  VA.open=true; VA.gen++; VA.msgs=[]; VA.draft=null; VA.stage="ask"; VA.sound=LS.get("ezh:vaSound")!=="0";
+  document.getElementById("vaList").innerHTML=""; document.getElementById("vaProv").textContent=""; vaDrawCard(); vaDrawSnd();
+  const g=VA_GREET[Math.floor(Math.random()*VA_GREET.length)];
+  vaBubble("assistant",g); VA.msgs.push({role:"assistant",content:JSON.stringify({say:g,stage:"ask",draft:{}})});
+  vaSay(g).then(()=>vaAutoListen());
+}
+function vaClose(){
+  VA.open=false; VA.gen++; vaStopListen(); vaStopSpeak();
+  const s=document.getElementById("vaSheet"); if(s) s.hidden=true; document.body.classList.remove("vaopen");
+}
+function vaReset(say){
+  VA.draft=null; VA.stage="ask"; VA.msgs=[{role:"assistant",content:JSON.stringify({say,stage:"ask",draft:{}})}];
+  vaDrawCard(); vaBubble("assistant",say); vaSay(say).then(()=>vaAutoListen());
+}
+async function vaUser(text){
+  text=String(text||"").trim(); if(!text||!VA.open) return;
+  vaBubble("user",text);
+  if(VA.stage==="confirm"&&vaIsYes(text)){ await vaWrite(); return; }
+  if(VA.stage==="ask"&&!VA.draft&&vaIsBye(text)){ const s="Хорошо. Если что, я здесь."; vaBubble("assistant",s); await vaSay(s); vaClose(); return; }
+  VA.msgs.push({role:"user",content:text});
+  await vaThink(null);
+}
+async function vaThink(audio){
+  const g=VA.gen; VA.busy=true; vaStatus(audio?"Расшифровываю…":"Думаю…");
+  let r=null;
+  try{ r=await api("/functions/v1/ezh-mcp/voice",{method:"POST",body:Object.assign({messages:VA.msgs.slice(-24),today:todayISO()},audio||{})}); }
+  catch(e){ r={ok:false,message:navigator.onLine?"Сервер не ответил: "+(e.message||"ошибка"):"Нет интернета. Запиши вручную через +."}; }
+  VA.busy=false; if(g!==VA.gen) return;
+  if(r&&r.transcript&&audio){ vaBubble("user",r.transcript); VA.msgs.push({role:"user",content:r.transcript}); }
+  if(!r||!r.ok){ const m=(r&&r.message)||"Не получилось. Попробуй ещё раз."; vaBubble("assistant",m); vaStatus(""); await vaSay(m,true); return; }
+  const pv=document.getElementById("vaProv"); if(pv) pv.textContent=r.provider?({gemini:"Gemini",groq:"Groq",cerebras:"Cerebras",mistral:"Mistral",openrouter:"OpenRouter",openai:"OpenAI",demo:"демо: Claude"}[r.provider]||r.provider):"";
+  VA.msgs.push({role:"assistant",content:JSON.stringify({say:r.say||"",stage:r.stage,draft:r.draft||{}})});
+  if(r.stage==="cancel"){ vaReset(r.say||"Хорошо, отменил. Что вносим?"); return; }
+  const d=vaNorm(r.draft); VA.draft=(d.kind||d.amount)?d:null;
+  let stage=r.stage==="confirm"?"confirm":"ask", say=r.say||"";
+  const miss=vaMissing(d);
+  if(stage==="confirm"&&miss.length){ stage="ask"; say=vaQuestion(miss[0],d); }
+  if(stage==="confirm") say=vaSummary(d);          // итог всегда собирает приложение: ровно то, что будет записано
+  if(!say) say=miss.length?vaQuestion(miss[0],d):"Слушаю.";
+  VA.stage=stage; vaDrawCard(); vaBubble("assistant",say); vaStatus("");
+  await vaSay(say); vaAutoListen();
+}
+async function vaWrite(){
+  const d=VA.draft; if(!d){ vaReset("Нечего записывать. Что вносим?"); return; }
+  const miss=vaMissing(d); if(miss.length){ VA.stage="ask"; vaDrawCard(); const q=vaQuestion(miss[0],d); vaBubble("assistant",q); await vaSay(q); vaAutoListen(); return; }
+  const now=nowISO(), rel=isRelative();
+  if(d.kind==="fuel"&&!rel){
+    const me=d.payer==="me", w=me?walletById(d.wallet):null, cur=me?w.cur:(d.cur||"UZS");
+    const note=[d.station?"АЗС "+d.station:"", d.note&&!/^(бензин|заправ|топлив)/i.test(d.note)?d.note:""].filter(Boolean).join(", ");
+    let entryId=null;
+    if(me){
+      const row={id:uuid(),date:d.date,col:"auto",amount:d.amount,cur,wallet:w.id,note:fuelEntryNote(d.liters,note),book_rate:S.settings.rate,source:"ai",created_at:now,updated_at:now};
+      S.entries.push(row); entryId=row.id;
+      enqueue({kind:"insert",id:row.id,row:{id:row.id,date:row.date,col:"auto",amount:row.amount,cur,wallet:w.id,note:row.note,book_rate:row.book_rate,source:"ai"}});
+    }
+    const data={date:d.date,amount:d.amount,cur,payer:d.payer,who:d.payer==="other"?d.who:"",wallet:me?w.id:null,liters:d.liters,odometer:null,note,entry_id:entryId};
+    const fr=Object.assign({id:uuid(),source:"ai",created_at:now,updated_at:now},data);
+    S.fuel.push(fr); enqueue({kind:"fuel_insert",id:fr.id,row:Object.assign({id:fr.id,source:"ai"},data)});
+  }else{
+    const col=d.kind==="income"?d.col:(rel?"byt":d.col), cat=d.kind==="income"?"":(rel?d.cat:"");
+    const w=walletById(d.wallet);
+    let rate=S.settings.rate; if(d.date!==todayISO()){ const r=await cbuOnDate(d.date); if(r>0) rate=r; }
+    const row={id:uuid(),date:d.date,col,cat,amount:d.amount,cur:w.cur,wallet:w.id,note:d.note,book_rate:rate,source:"ai",created_at:now,updated_at:now};
+    S.entries.push(row);
+    enqueue({kind:"insert",id:row.id,row:{id:row.id,date:row.date,col,cat,amount:row.amount,cur:row.cur,wallet:row.wallet,note:row.note,book_rate:rate,source:"ai"}});
+    if(typeof budgetCheck==="function"&&!isInc(col)) try{ budgetCheck(col,d.date.slice(0,7)); }catch(e){}
+  }
+  ui.month=d.date.slice(0,7); cacheSave(); render(); flushThen();
+  vaReset("Записал. Что-нибудь ещё внесём?");
+}
+
+/* ---- голос: озвучка ---- */
+function vaStopSpeak(){
+  if(VA.player){ try{ VA.player.pause(); }catch(e){} VA.player=null; }
+  try{ window.speechSynthesis&&speechSynthesis.cancel(); }catch(e){}
+  const dm=vaDemo(); if(dm&&dm.stop) try{ dm.stop(); }catch(e){}
+  VA.speaking=false;
+}
+function vaBrowserSay(text){ return new Promise(ok=>{
+  try{ if(!window.speechSynthesis) return ok(); const u=new SpeechSynthesisUtterance(text); u.lang="ru-RU";
+    const v=speechSynthesis.getVoices().find(x=>/^ru/i.test(x.lang)); if(v) u.voice=v;
+    u.onend=ok; u.onerror=ok; speechSynthesis.speak(u); setTimeout(ok,15000); }catch(e){ ok(); } }); }
+async function vaSay(text,plain){
+  if(!VA.sound||!text||!VA.open) return;
+  const g=VA.gen; vaStopSpeak(); VA.speaking=true; vaStatus("Говорю…");
+  const voice=S.settings.aiVoice||"young";
+  try{
+    const dm=vaDemo();
+    if(dm&&dm.speak) await dm.speak(text,voice);
+    else if(plain) await vaBrowserSay(text);
+    else{
+      const r=await api("/functions/v1/ezh-mcp/tts",{method:"POST",body:{text,voice}});
+      if(g!==VA.gen) return;
+      if(!r||!r.ok) throw new Error("tts");
+      await new Promise((ok,no)=>{ const a=new Audio("data:"+(r.mime||"audio/wav")+";base64,"+r.audio); VA.player=a;
+        a.onended=ok; a.onerror=no; a.play().catch(no); });
+    }
+  }catch(e){ if(g===VA.gen&&VA.speaking) await vaBrowserSay(text); }
+  if(g===VA.gen){ VA.speaking=false; VA.player=null; vaStatus(""); }
+}
+
+/* ---- голос: слушаем ---- */
+function vaAutoListen(){ if(!VA.open||VA.busy||VA.speaking) return; const dm=vaDemo(); if(dm&&dm.needsTap){ vaStatus("Нажми микрофон и говори"); return; } vaListen(); }
+function vaStopListen(){ const r=VA.rec; VA.rec=null; VA.listening=false; if(r){ try{ r.cancel=true; r.stop(); }catch(e){} } vaStatus(""); }
+function vaMicTap(){
+  if(VA.listening){ const r=VA.rec; if(r&&r.finish) r.finish(); else vaStopListen(); return; }
+  if(VA.speaking){ vaStopSpeak(); }
+  if(VA.busy) return;
+  vaListen();
+}
+function vaListen(){
+  if(!VA.open||VA.listening) return;
+  const dm=vaDemo();
+  if(dm&&dm.listen){
+    VA.listening=true; vaStatus("Слушаю…");
+    const live=vaBubble("user","…"); live.classList.add("live");
+    VA.rec=dm.listen({ partial:t=>{ live.textContent=t||"…"; },
+      done:t=>{ live.remove(); VA.listening=false; VA.rec=null; vaStatus(""); if(t) vaUser(t); else vaStatus("Не расслышал. Нажми микрофон и скажи ещё раз."); },
+      fail:m=>{ live.remove(); VA.listening=false; VA.rec=null; vaStatus(m||"Голос здесь недоступен: напиши текстом"); } });
+    return;
+  }
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(SR){
+    let rec; try{ rec=new SR(); }catch(e){ return vaRecord(); }
+    rec.lang="ru-RU"; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=1;
+    let fin="", live=null;
+    rec.onresult=ev=>{ let interim=""; for(let i=ev.resultIndex;i<ev.results.length;i++){ const x=ev.results[i]; if(x.isFinal) fin+=x[0].transcript; else interim+=x[0].transcript; }
+      if(!live){ live=vaBubble("user","…"); live&&live.classList.add("live"); } if(live) live.textContent=(fin+" "+interim).trim()||"…"; };
+    rec.onerror=ev=>{ if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){ VA.noSR=true; vaStatus("Нет доступа к микрофону: разреши его в настройках браузера или пиши текстом"); } };
+    rec.onend=()=>{ if(live) live.remove(); const was=VA.rec===rec; VA.listening=false; if(was) VA.rec=null;
+      if(rec.cancel) return; vaStatus(""); const t=fin.trim(); if(t) vaUser(t); else vaStatus("Нажми микрофон и говори"); };
+    try{ rec.start(); VA.rec=rec; VA.listening=true; vaStatus("Слушаю…"); }catch(e){ vaStatus("Нажми микрофон и говори"); }
+    return;
+  }
+  vaRecord();
+}
+/* без браузерного распознавания: пишем звук и отдаём на сервер */
+async function vaRecord(){
+  if(!navigator.mediaDevices||!window.MediaRecorder){ vaStatus("Голос здесь недоступен: напиши текстом"); return; }
+  let stream; try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }catch(e){ vaStatus("Нет доступа к микрофону: разреши его в настройках браузера"); return; }
+  const mime=["audio/webm;codecs=opus","audio/mp4","audio/webm","audio/ogg"].find(x=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(x))||"";
+  let r; try{ r=new MediaRecorder(stream,mime?{mimeType:mime}:undefined); }catch(e){ stream.getTracks().forEach(x=>x.stop()); vaStatus("Голос здесь недоступен: напиши текстом"); return; }
+  const chunks=[], t0=Date.now(), st={cancel:false,stop:()=>{ if(r.state!=="inactive") r.stop(); },finish:()=>{ if(r.state!=="inactive") r.stop(); }};
+  r.ondataavailable=ev=>{ if(ev.data&&ev.data.size) chunks.push(ev.data); };
+  r.onstop=async()=>{ stream.getTracks().forEach(x=>x.stop()); clearTimeout(st.tm); VA.listening=false; if(VA.rec===st) VA.rec=null; vaStatus("");
+    if(st.cancel||!VA.open) return;
+    const blob=new Blob(chunks,{type:r.mimeType||mime||"audio/webm"});
+    if(Date.now()-t0<700||blob.size<800){ vaStatus("Слишком коротко: нажми микрофон и скажи ещё раз"); return; }
+    vaThink({audio:await blobB64(blob),mime:blob.type}); };
+  r.start(); VA.rec=st; VA.listening=true; vaStatus("Говори… Нажми микрофон ещё раз, когда закончишь");
+  st.tm=setTimeout(()=>st.stop(),30000);
+}
+
+/* ---- настройки помощника ---- */
+async function vaLoadKeys(){
+  try{ const r=await api("/rest/v1/rpc/ai_key_list",{method:"POST",body:{}}); VA.keyList={}; (r||[]).forEach(k=>{ VA.keyList[k.provider]=k; }); }
+  catch(e){ VA.keyList={__err:e.message||"нет связи"}; }
+  const b=document.getElementById("vaKeys"); if(b) vaDrawKeys(b);
+}
+function vaDrawKeys(box){
+  box.innerHTML="";
+  if(!VA.keyList){ box.innerHTML='<div class="hint">Загружаю ключи…</div>'; return; }
+  if(VA.keyList.__err){ box.innerHTML='<div class="hint">Ключи не загрузились: '+escapeHtml(VA.keyList.__err)+'</div>'; return; }
+  VA_KEYS.forEach(([id,name,about])=>{
+    const k=VA.keyList[id];
+    const f=document.createElement("div"); f.className="field vakey";
+    f.innerHTML='<label for="vaK_'+id+'">'+escapeHtml(name)+(k?' <span class="vaok">сохранён '+escapeHtml(k.hint||"")+'</span>':"")+'</label>'+
+      '<div class="two"><input id="vaK_'+id+'" type="password" autocomplete="off" spellcheck="false" placeholder="'+(k?"заменить ключ":"вставь ключ")+'">'+
+      '<button type="button" class="glink" data-a="save">Сохранить</button>'+(k?'<button type="button" class="glink" data-a="del">Убрать</button>':"")+'</div>'+
+      '<div class="hint" style="margin:3px 0 0">'+escapeHtml(about)+'</div>';
+    const inp=f.querySelector("input");
+    f.querySelector('[data-a="save"]').onclick=async()=>{ const v=inp.value.trim(); if(v.length<10){ toast("Вставь ключ целиком"); return; }
+      try{ await api("/rest/v1/rpc/ai_key_set",{method:"POST",body:{p_provider:id,p_key:v}}); inp.value=""; toast("Ключ "+name+" сохранён"); vaLoadKeys(); }
+      catch(e){ toast("Не сохранился: "+(e.message||"нет связи")); } };
+    const del=f.querySelector('[data-a="del"]');
+    if(del) del.onclick=async()=>{ try{ await api("/rest/v1/rpc/ai_key_set",{method:"POST",body:{p_provider:id,p_key:""}}); toast("Ключ убран"); vaLoadKeys(); }catch(e){ toast(e.message||"Нет связи"); } };
+    box.appendChild(f);
+  });
+}
+function vaSettingsBlock(){
+  const s=S.settings, b=document.createElement("div"); b.className="block";
+  b.innerHTML='<h2>Голосовой помощник</h2>'+
+    '<div class="hint" style="margin-top:-6px">Кнопка с микрофоном внизу открывает помощника. Он доспрашивает всё нужное, зачитывает итог и записывает только после твоего «да». Такие записи помечены «✦ помощник».</div>'+
+    '<div class="field"><label>Голос</label><div class="picker" id="vaVoice"></div></div>'+
+    '<div class="field"><label for="vaStyle">Стиль общения</label><textarea id="vaStyle" rows="3" maxlength="1500" placeholder="Например: обращайся на «ты», коротко, с юмором"></textarea>'+
+      '<div class="hint" style="margin:3px 0 0">Это уходит помощнику с каждым запросом. Меняет только манеру: как обращаться и каким тоном. Правила записи он не меняет.</div></div>'+
+    '<button type="button" class="btn ghost" id="vaStyleSave">Сохранить стиль</button>'+
+    '<h2 style="margin-top:16px">Ключи ИИ</h2>'+
+    '<div class="hint" style="margin-top:-6px">Ключи хранятся на сервере, их видит только твой помощник: в приложение они больше не возвращаются, показан только конец ключа. Если один не ответил, берётся следующий.'+(isRelative()?" Если своих ключей нет, работают ключи главного семьи.":"")+'</div>'+
+    '<div id="vaKeys"></div>'+
+    '<label class="chk"><input type="checkbox" id="vaPaid"'+(s.aiPaid!==false?" checked":"")+'> Можно брать платный OpenAI, если бесплатные не ответили</label>';
+  const vp=b.querySelector("#vaVoice");
+  Object.keys(VA_VOICE_NAMES).forEach(k=>{
+    const x=document.createElement("button"); x.type="button"; x.className="pick"+((s.aiVoice||"young")===k?" on":""); x.textContent=VA_VOICE_NAMES[k];
+    x.onclick=async()=>{ if(await aiSetSetting({ai_voice:k})){ S.settings.aiVoice=k; cacheSave(); vp.querySelectorAll(".pick").forEach(e=>e.classList.toggle("on",e===x)); vaPreview(k); } };
+    vp.appendChild(x);
+  });
+  const ta=b.querySelector("#vaStyle"); ta.value=s.aiStyle||"";
+  b.querySelector("#vaStyleSave").onclick=async()=>{ const v=ta.value.trim().slice(0,1500); if(await aiSetSetting({ai_style:v})){ S.settings.aiStyle=v; cacheSave(); toast("Стиль сохранён"); } };
+  b.querySelector("#vaPaid").onchange=async ev=>{ const v=ev.target.checked; if(await aiSetSetting({ai_paid:v})){ S.settings.aiPaid=v; cacheSave(); } else ev.target.checked=!v; };
+  const kb=b.querySelector("#vaKeys"); vaDrawKeys(kb); vaLoadKeys();
+  return b;
+}
+async function vaPreview(voice){
+  const text="Привет! Я буду вносить твои записи.";
+  try{
+    const dm=vaDemo(); if(dm&&dm.speak){ await dm.speak(text,voice); return; }
+    const r=await api("/functions/v1/ezh-mcp/tts",{method:"POST",body:{text,voice}});
+    if(!r||!r.ok){ toast((r&&r.message)||"Голос не ответил: проверь ключ Gemini"); return; }
+    const a=new Audio("data:"+(r.mime||"audio/wav")+";base64,"+r.audio); a.play().catch(()=>{});
+  }catch(e){ toast("Голос не ответил: "+(e.message||"нет связи")); }
 }
 
 /* ---------- запись ---------- */
@@ -4002,7 +4416,7 @@ function aiWire(m){
   const inp=bar.querySelector("#aiText"), go=bar.querySelector("#aiGo"), mic=bar.querySelector("#aiMic");
   const run=()=>{ const v=inp.value.trim(); if(!v){ inp.focus(); return; } aiParse({text:v}); };
   go.onclick=run; inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); run(); } });
-  mic.onclick=()=>aiMic(mic);
+  mic.onclick=()=>vaOpen();
   (draft.need||[]).forEach(k=>{
     const id={col:"#fColF",amount:"#fAmtF",wallet:"#fWalF"}[k], el=id&&m.querySelector(id); if(!el) return;
     el.classList.add("need"); el.insertAdjacentHTML("beforeend",'<div class="need-hint">'+AI_NEED_LABEL[k]+'</div>');
@@ -5338,6 +5752,7 @@ document.querySelectorAll(".tab").forEach(b=>{
   b.onclick=()=>{ ui.tab=b.dataset.tab; render(); window.scrollTo(0,0); };
 });
 $("#addBtn").onclick=openAdd;
+$("#vaBtn").onclick=vaOpen;
 [["#hAi","ai"],["#hMore","set"],["#hBack","book"]].forEach(([id,t])=>{ $(id).onclick=()=>{ ui.tab=t; render(); window.scrollTo(0,0); }; });
 $("#prevM").onclick=()=>{ ui.month=shiftMonth(ui.month,-1); render(); };
 $("#nextM").onclick=()=>{ ui.month=shiftMonth(ui.month,+1); render(); };

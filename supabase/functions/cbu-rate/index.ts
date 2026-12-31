@@ -28,7 +28,12 @@ Deno.serve(async (req: Request) => {
     let iso: string | null = null;
     const m = String(row.Date ?? "").match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
     if (m) iso = `${m[3]}-${m[2]}-${m[1]}`;
-    if (q && iso !== q) return J({ ok: false, error: "date_mismatch", got: iso }, 404);
+    // В выходные и праздники ЦБ курс не меняет и отдаёт последний установленный (с датой раньше запрошенной).
+    // Это и есть курс, действовавший в этот день, поэтому берём его, если он не старше 6 дней.
+    if (q && iso !== q) {
+      const gap = iso ? (Date.parse(q) - Date.parse(iso)) / 864e5 : NaN;
+      if (!(gap > 0 && gap <= 6)) return J({ ok: false, error: "date_mismatch", got: iso }, 404);
+    }
     return J({ ok: true, rate, date: row.Date ?? null, iso });
   } catch (_e) {
     return J({ ok: false, error: "cbu_unreachable" }, 502);

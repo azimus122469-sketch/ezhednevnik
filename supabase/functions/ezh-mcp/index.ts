@@ -1,6 +1,7 @@
 // Ежедневник: MCP-сервер и простой HTTP-вход для n8n.
 // Чтение: всё. Запись: только предложения (ai_actions), исполняет их владелец кнопкой «Одобрить» в приложении.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { vaChat, vaRelCats, vaSystemPrompt, vaTranscribe, vaTts, VA_ORDER } from "./voice-core.js";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -21,7 +22,7 @@ const EXPENSE_COLS = ["real", "byt", "lich", "auto"];
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type, x-ezh-token, mcp-session-id, mcp-protocol-version",
+  "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-ezh-token, mcp-session-id, mcp-protocol-version",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 const json = (b: unknown, s = 200) =>
@@ -1022,11 +1023,91 @@ async function handleBank(req: Request) {
   return json({ ok: true, id: data.id, parsed: p });
 }
 
+
+/* ---------- голосовой помощник ----------
+   /voice: один шаг разговора. Ключи берутся из ai_keys (свои; у родного без ключей — ключи главного семьи).
+   Сервер ничего не пишет в записи: отвечает фразой и черновиком, запись делает приложение после «да». */
+async function voiceKeys(uid: string) {
+  const load = async (u: string) => {
+    const { data } = await db.from("ai_keys").select("provider,secret").eq("user_id", u);
+    const k: Record<string, string> = {};
+    (data || []).forEach((r: any) => { if (VA_ORDER.includes(r.provider)) k[r.provider] = r.secret; });
+    return k;
+  };
+  let keys = await load(uid);
+  if (!Object.keys(keys).length) {
+    const fr = await familyRole(uid);
+    if (fr && fr.role === "member") {
+      const { data: f } = await db.from("families").select("owner_id").eq("id", fr.family_id).maybeSingle();
+      if (f?.owner_id) keys = await load(String(f.owner_id));
+    }
+  }
+  return keys;
+}
+const VOICE_MODELS = () => {
+  const m: Record<string, string> = {};
+  VA_ORDER.forEach((p) => { const v = Deno.env.get("VOICE_MODEL_" + p.toUpperCase()); if (v) m[p] = v; });
+  return m;
+};
+async function handleVoice(req: Request) {
+  const uid = await userFromJwt(req);
+  if (!uid) return json({ ok: false, error: "auth", message: "Нужен вход в приложение" }, 401);
+  let b: any = null;
+  try { b = await req.json(); } catch { /* пусто */ }
+  const msgs = (Array.isArray(b?.messages) ? b.messages : []).slice(-24)
+    .filter((m: any) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+    .map((m: any) => ({ role: m.role, content: m.content.slice(0, 1500) }));
+  const audio = typeof b?.audio === "string" ? b.audio : "";
+  if (audio.length > 4_000_000) return json({ ok: false, error: "too_big", message: "Запись слишком длинная: до 30 секунд" }, 400);
+  const keys = await voiceKeys(uid);
+  if (!Object.keys(keys).length) return json({ ok: false, error: "no_keys", message: "Ключей ИИ нет: вставь хотя бы ключ Gemini в настройках, в блоке «Голосовой помощник»." });
+  let transcript = "";
+  if (audio) {
+    transcript = await vaTranscribe({ keys, audio, mime: String(b?.mime || "") });
+    if (!transcript) return json({ ok: false, error: "stt", message: "Не расслышал. Скажи ещё раз или напиши текстом." });
+    msgs.push({ role: "user", content: transcript });
+  }
+  if (!msgs.length || msgs[msgs.length - 1].role !== "user") return json({ ok: false, error: "empty", message: "Пустая фраза" }, 400);
+  const settings = await loadSettings(uid);
+  const fr = await familyRole(uid);
+  const rel = !!fr && fr.role === "member";
+  let cats: string[] = [];
+  if (rel) {
+    const { data: f } = await db.from("families").select("cats").eq("id", fr!.family_id).maybeSingle();
+    cats = vaRelCats(Array.isArray(f?.cats) ? f!.cats : ["Продукты", "Быт", "Коммуналка", "Транспорт", "Такси", "Подписки", "Дети", "Здоровье", "Одежда", "Кафе", "Другое"]);
+  }
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(b?.today || "")) ? String(b.today) : new Date(Date.now() + TZ_H * 3600e3).toISOString().slice(0, 10);
+  const sys = vaSystemPrompt({ today, name: settings?.owner_name || OWNER_NAME, rel, cats, style: settings?.ai_style || "" });
+  const r = await vaChat({ keys, sys, messages: msgs, models: VOICE_MODELS(), usePaid: settings?.ai_paid !== false });
+  if (!r.ok) {
+    console.log("voice: all providers failed", JSON.stringify(r.errors || []).slice(0, 800));
+    return json({ ok: false, error: r.error, transcript, message: r.error === "no_keys" ? "Есть только платный ключ, а платный выключен в настройках." : "ИИ сейчас не ответил ни по одному ключу. Попробуй ещё раз через минуту." });
+  }
+  return json({ ok: true, transcript, say: r.say, stage: r.stage, draft: r.draft, provider: r.provider, rel, cats });
+}
+async function handleTts(req: Request) {
+  const uid = await userFromJwt(req);
+  if (!uid) return json({ ok: false, error: "auth" }, 401);
+  let b: any = null;
+  try { b = await req.json(); } catch { /* пусто */ }
+  const text = typeof b?.text === "string" ? b.text.trim() : "";
+  if (!text) return json({ ok: false, error: "empty" }, 400);
+  const keys = await voiceKeys(uid);
+  if (!keys.gemini) return json({ ok: false, error: "no_gemini", message: "Для голоса нужен ключ Gemini" });
+  const settings = await loadSettings(uid);
+  const voice = ["young", "ring", "soft"].includes(b?.voice) ? b.voice : (settings?.ai_voice || "young");
+  const r = await vaTts({ key: keys.gemini, text, voice, model: Deno.env.get("VOICE_TTS_MODEL") || undefined });
+  if (!r.ok) console.log("tts failed", r.error, (r as any).detail || "");
+  return json(r);
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   const path = new URL(req.url).pathname.replace(/\/+$/, "");
   if (path.endsWith("/chat") && req.method === "POST") return await handleChat(req);
   if (path.endsWith("/parse") && req.method === "POST") return await handleParse(req);
+  if (path.endsWith("/voice") && req.method === "POST") return await handleVoice(req);
+  if (path.endsWith("/tts") && req.method === "POST") return await handleTts(req);
   if (path.endsWith("/bank") && req.method === "POST") return await handleBank(req);
   if (path.endsWith("/family") && req.method === "POST") return await handleFamily(req);
   const ctx = await authenticate(req);
