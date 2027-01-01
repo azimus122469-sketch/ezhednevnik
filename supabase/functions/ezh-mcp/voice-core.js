@@ -94,17 +94,25 @@ function vaShape(o) {
   return { say, stage, draft };
 }
 
-/* одна попытка у одного поставщика (OpenAI-совместимый вход) */
+/* одна попытка у одного поставщика (OpenAI-совместимый вход).
+   Думание модели урезаем: из-за него Gemini отвечал 15–20 секунд. Если поставщик не понял настройку, пробуем без неё. */
+const VA_EFFORT = { gemini: ["minimal", "low"], groq: ["low"], cerebras: ["low"], openai: ["low"] };
 async function vaOne(p, key, model, sys, messages, fetchFn, timeoutMs) {
   const ac = new AbortController();
   const tm = setTimeout(() => ac.abort(), timeoutMs);
   try {
     const headers = { Authorization: "Bearer " + key, "Content-Type": "application/json" };
     if (p === "openrouter") { headers["X-Title"] = "Ezhednevnik"; }
-    const body = { model, messages: [{ role: "system", content: sys }, ...messages], temperature: 0.2 };
-    if (p !== "openrouter") body.response_format = { type: "json_object" };
-    const r = await fetchFn(VA_PROVIDERS[p].url, { method: "POST", headers, body: JSON.stringify(body), signal: ac.signal });
-    const t = await r.text();
+    const efforts = [...(VA_EFFORT[p] || []), null];
+    let r = null, t = "";
+    for (const eff of efforts) {
+      const body = { model, messages: [{ role: "system", content: sys }, ...messages], temperature: 0.2 };
+      if (p !== "openrouter") body.response_format = { type: "json_object" };
+      if (eff) body.reasoning_effort = eff;
+      r = await fetchFn(VA_PROVIDERS[p].url, { method: "POST", headers, body: JSON.stringify(body), signal: ac.signal });
+      t = await r.text();
+      if (!(r.status === 400 && eff)) break;
+    }
     if (!r.ok) return { error: p + ": HTTP " + r.status + " " + t.slice(0, 160) };
     let d = null; try { d = JSON.parse(t); } catch { return { error: p + ": не JSON" }; }
     const content = d?.choices?.[0]?.message?.content;
@@ -116,14 +124,35 @@ async function vaOne(p, key, model, sys, messages, fetchFn, timeoutMs) {
   } finally { clearTimeout(tm); }
 }
 
-/* keys: {gemini:"...", groq:"...", ...}; models: переопределение моделей; usePaid: можно ли трогать OpenAI */
-export async function vaChat({ keys, sys, messages, models = {}, usePaid = true, fetchFn = fetch, timeoutMs = 20000 }) {
+/* Бесплатные поставщики идут «внахлёст»: если первый молчит hedgeMs, параллельно спрашиваем следующего
+   и берём первый нормальный ответ. Платный только когда все бесплатные не ответили. */
+export async function vaChat({ keys, sys, messages, models = {}, usePaid = true, fetchFn = fetch, timeoutMs = 20000, hedgeMs = 6000 }) {
   const errors = [];
-  for (const p of VA_ORDER) {
-    const key = keys && keys[p];
-    if (!key) continue;
-    if (VA_PROVIDERS[p].paid && !usePaid) continue;
-    const res = await vaOne(p, key, models[p] || VA_PROVIDERS[p].model, sys, messages, fetchFn, timeoutMs);
+  const have = VA_ORDER.filter((p) => keys && keys[p]);
+  const free = have.filter((p) => !VA_PROVIDERS[p].paid);
+  const paid = have.filter((p) => VA_PROVIDERS[p].paid && usePaid);
+  const ask = (p) => vaOne(p, keys[p], models[p] || VA_PROVIDERS[p].model, sys, messages, fetchFn, timeoutMs);
+  if (free.length) {
+    const won = await new Promise((resolve) => {
+      let i = 0, pending = 0, done = false;
+      const start = () => {
+        if (done || i >= free.length) return;
+        const p = free[i++]; pending++;
+        const timer = setTimeout(start, hedgeMs);
+        ask(p).then((res) => {
+          pending--;
+          if (done) return;
+          if (res.out) { done = true; clearTimeout(timer); resolve({ provider: p, out: res.out }); return; }
+          errors.push(res.error); clearTimeout(timer); start();
+          if (pending === 0 && i >= free.length) { done = true; resolve(null); }
+        });
+      };
+      start();
+    });
+    if (won) return { ok: true, provider: won.provider, ...won.out, errors };
+  }
+  for (const p of paid) {
+    const res = await ask(p);
     if (res.out) return { ok: true, provider: p, ...res.out, errors };
     errors.push(res.error);
   }

@@ -24,6 +24,7 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-ezh-token, mcp-session-id, mcp-protocol-version",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Max-Age": "86400",
 };
 const json = (b: unknown, s = 200) =>
   new Response(JSON.stringify(b), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -1059,7 +1060,8 @@ async function handleVoice(req: Request) {
     .map((m: any) => ({ role: m.role, content: m.content.slice(0, 1500) }));
   const audio = typeof b?.audio === "string" ? b.audio : "";
   if (audio.length > 4_000_000) return json({ ok: false, error: "too_big", message: "Запись слишком длинная: до 30 секунд" }, 400);
-  const keys = await voiceKeys(uid);
+  // ключи, настройки и роль в семье читаем разом, а не по очереди
+  const [keys, settings, fr] = await Promise.all([voiceKeys(uid), loadSettings(uid), familyRole(uid)]);
   if (!Object.keys(keys).length) return json({ ok: false, error: "no_keys", message: "Ключей ИИ нет: вставь хотя бы ключ Gemini в настройках, в блоке «Голосовой помощник»." });
   let transcript = "";
   if (audio) {
@@ -1068,8 +1070,6 @@ async function handleVoice(req: Request) {
     msgs.push({ role: "user", content: transcript });
   }
   if (!msgs.length || msgs[msgs.length - 1].role !== "user") return json({ ok: false, error: "empty", message: "Пустая фраза" }, 400);
-  const settings = await loadSettings(uid);
-  const fr = await familyRole(uid);
   const rel = !!fr && fr.role === "member";
   let cats: string[] = [];
   if (rel) {
@@ -1092,9 +1092,8 @@ async function handleTts(req: Request) {
   try { b = await req.json(); } catch { /* пусто */ }
   const text = typeof b?.text === "string" ? b.text.trim() : "";
   if (!text) return json({ ok: false, error: "empty" }, 400);
-  const keys = await voiceKeys(uid);
+  const [keys, settings] = await Promise.all([voiceKeys(uid), loadSettings(uid)]);
   if (!keys.gemini) return json({ ok: false, error: "no_gemini", message: "Для голоса нужен ключ Gemini" });
-  const settings = await loadSettings(uid);
   const voice = ["young", "ring", "soft"].includes(b?.voice) ? b.voice : (settings?.ai_voice || "young");
   const r = await vaTts({ key: keys.gemini, text, voice, model: Deno.env.get("VOICE_TTS_MODEL") || undefined });
   if (!r.ok) console.log("tts failed", r.error, (r as any).detail || "");
