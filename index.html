@@ -3132,7 +3132,7 @@ function vaEnsureSheet(){
     '<div class="vastat" id="vaStat"></div>'+
     '<div class="vactl"><input id="vaText" placeholder="Или напиши здесь" autocomplete="off">'+
       '<button type="button" class="aigo" id="vaSend">Отправить</button></div>'+
-    '<button type="button" class="vabig" id="vaMicBig" aria-label="Говорить">'+VA_ICO_MIC+'</button>'+
+    '<button type="button" class="vabig" id="vaMicBig" aria-label="Говорить">'+vaIcoMic()+'</button>'+
     '<div class="vamlbl" id="vaMicLbl" aria-live="polite">Нажми и говори</div>'+
   '</div>';
   document.body.appendChild(s);
@@ -3146,13 +3146,13 @@ function vaEnsureSheet(){
   return s;
 }
 function vaDrawSnd(){ const b=document.getElementById("vaSnd"); if(b) b.textContent=VA.sound?"Звук: вкл":"Звук: выкл"; }
-const VA_ICO_MIC=ICO_MIC.replace(/width="20" height="20"/,'width="34" height="34"');
+function vaIcoMic(){ return ICO_MIC.replace(/width="20" height="20"/,'width="34" height="34"'); }
 const VA_ICO_STOP='<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>';
 function vaStatus(t){ const e=document.getElementById("vaStat"); if(e) e.textContent=t||"";
   const m=document.getElementById("vaMicBig"), l=document.getElementById("vaMicLbl");
   if(m){ m.classList.toggle("rec",VA.listening); m.classList.toggle("busy",VA.busy); m.classList.toggle("say",VA.speaking&&!VA.listening);
     if(!VA.listening) m.classList.remove("heard");
-    const want=VA.listening?"stop":"mic"; if(m.dataset.ico!==want){ m.dataset.ico=want; m.innerHTML=VA.listening?VA_ICO_STOP:VA_ICO_MIC; }
+    const want=VA.listening?"stop":"mic"; if(m.dataset.ico!==want){ m.dataset.ico=want; m.innerHTML=VA.listening?VA_ICO_STOP:vaIcoMic(); }
     m.setAttribute("aria-label",VA.listening?"Закончить запись":"Говорить"); }
   if(l){ l.classList.toggle("rec",VA.listening);
     l.textContent=VA.listening?(m&&m.classList.contains("heard")?"● Слышу тебя. Нажми, когда закончишь":"● Идёт запись. Говори")
