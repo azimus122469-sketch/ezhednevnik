@@ -3198,8 +3198,12 @@ function vaReset(say){
   VA.draft=null; VA.stage="ask"; VA.msgs=[{role:"assistant",content:JSON.stringify({say,stage:"ask",draft:{}})}];
   vaDrawCard(); vaBubble("assistant",say); vaSay(say).then(()=>vaAutoListen());
 }
+function vaNormEcho(t){ return String(t||"").toLowerCase().replace(/ё/g,"е").replace(/[^a-zа-я0-9 ]+/g," ").replace(/\s+/g," ").trim(); }
+function vaIsEcho(text){ const a=vaNormEcho(text), b=vaNormEcho(VA.lastSay); if(!a||!b||a.length<10) return false;
+  if(b.includes(a)) return true; const wa=a.split(" "), wb=new Set(b.split(" ")); const hit=wa.filter(w=>wb.has(w)).length; return wa.length>=3&&hit/wa.length>=0.8; }
 async function vaUser(text){
   text=String(text||"").trim(); if(!text||!VA.open) return;
+  if(Date.now()-(VA.saidAt||0)<20000&&vaIsEcho(text)){ vaStatus("Это был мой голос из динамика. Говори, я слушаю"); vaAutoListen(); return; }
   vaBubble("user",text);
   if(VA.stage==="confirm"&&vaIsYes(text)){ await vaWrite(); return; }
   if(VA.stage==="ask"&&!VA.draft&&vaIsBye(text)){ const s="Хорошо. Если что, я здесь."; vaBubble("assistant",s); await vaSay(s); vaClose(); return; }
@@ -3265,8 +3269,11 @@ function vaStopSpeak(){
 function vaBrowserSay(text){ return new Promise(ok=>{
   try{ if(!window.speechSynthesis) return ok(); const u=new SpeechSynthesisUtterance(text); u.lang="ru-RU";
     const v=speechSynthesis.getVoices().find(x=>/^ru/i.test(x.lang)); if(v) u.voice=v;
-    u.onend=ok; u.onerror=ok; speechSynthesis.speak(u); setTimeout(ok,15000); }catch(e){ ok(); } }); }
+    let done=false; const fin=()=>{ if(done) return; done=true; ok(); };
+    const wait=()=>{ if(!speechSynthesis.speaking&&!speechSynthesis.pending) fin(); else setTimeout(wait,200); };
+    u.onend=()=>setTimeout(wait,200); u.onerror=fin; speechSynthesis.speak(u); setTimeout(fin,Math.min(60000,3000+text.length*90)); }catch(e){ ok(); } }); }
 async function vaSay(text,plain){
+  if(text){ VA.lastSay=text; VA.saidAt=Date.now(); }
   if(!VA.sound||!text||!VA.open) return;
   const g=VA.gen; vaStopSpeak(); VA.speaking=true; vaStatus("Говорю…");
   const voice=S.settings.aiVoice||"young";
@@ -3282,7 +3289,7 @@ async function vaSay(text,plain){
         a.onended=ok; a.onerror=no; a.play().catch(no); });
     }
   }catch(e){ if(g===VA.gen&&VA.speaking) await vaBrowserSay(text); }
-  if(g===VA.gen){ VA.speaking=false; VA.player=null; vaStatus(""); }
+  if(g===VA.gen){ await new Promise(r=>setTimeout(r,400)); VA.speaking=false; VA.player=null; VA.saidAt=Date.now(); vaStatus(""); }  // хвост звука не должен попасть в микрофон
 }
 
 /* ---- голос: слушаем ---- */

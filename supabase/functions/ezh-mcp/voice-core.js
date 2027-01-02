@@ -150,13 +150,16 @@ async function vaOne(p, key, model, sys, messages, fetchFn, timeoutMs) {
     const headers = { Authorization: "Bearer " + key, "Content-Type": "application/json" };
     if (p === "openrouter") { headers["X-Title"] = "Ezhednevnik"; }
     const efforts = [...(VA_EFFORT[p] || []), null];
-    let r = null, t = "";
-    for (const eff of efforts) {
-      const body = { model, messages: [{ role: "system", content: sys }, ...messages], temperature: 0.2 };
+    let r = null, t = "", noTemp = p === "openai"; // модели OpenAI нового поколения принимают только температуру по умолчанию
+    for (let i = 0; i < efforts.length; i++) {
+      const eff = efforts[i];
+      const body = { model, messages: [{ role: "system", content: sys }, ...messages] };
+      if (!noTemp) body.temperature = 0.2;
       if (p !== "openrouter") body.response_format = { type: "json_object" };
       if (eff) body.reasoning_effort = eff;
       r = await fetchFn(VA_PROVIDERS[p].url, { method: "POST", headers, body: JSON.stringify(body), signal: ac.signal });
       t = await r.text();
+      if (r.status === 400 && /temperature/i.test(t) && !noTemp) { noTemp = true; i--; continue; }
       if (!(r.status === 400 && eff)) break;
     }
     if (!r.ok) return { error: p + ": HTTP " + r.status + " " + t.slice(0, 160) };
@@ -191,7 +194,7 @@ export function vaErrorText(errors) {
 
 /* Бесплатные поставщики идут «внахлёст»: если первый молчит hedgeMs, параллельно спрашиваем следующего
    и берём первый нормальный ответ. Платный только когда все бесплатные не ответили. */
-export async function vaChat({ keys: keys0, sys, messages, models = {}, usePaid = true, fetchFn = fetch, timeoutMs = 20000, hedgeMs = 4000 }) {
+export async function vaChat({ keys: keys0, sys, messages, models = {}, usePaid = true, fetchFn = fetch, timeoutMs = 20000, hedgeMs = 4000, paidAfterMs = 10000 }) {
   const errors = [];
   const keys = { ...(keys0 || {}) };
   if (keys.gemini && !keys.gemini_lite) keys.gemini_lite = keys.gemini;
@@ -199,8 +202,15 @@ export async function vaChat({ keys: keys0, sys, messages, models = {}, usePaid 
   const free = have.filter((p) => !VA_PROVIDERS[p].paid);
   const paid = have.filter((p) => VA_PROVIDERS[p].paid && usePaid);
   const ask = (p) => vaOne(p, keys[p], models[p] || VA_PROVIDERS[p].model, sys, messages, fetchFn, timeoutMs);
+  // платный подключается к гонке, только если бесплатные молчат дольше paidAfterMs (копейки вместо долгого ожидания)
+  let paidEarly = null, paidTimer = null;
+  const paidWon = !paid.length ? null : new Promise((resolve) => {
+    paidTimer = setTimeout(() => {
+      paidEarly = ask(paid[0]).then((res) => { if (res.out) { resolve({ provider: paid[0], out: res.out }); } else errors.push(res.error); return res; });
+    }, free.length ? paidAfterMs : 0);
+  });
   if (free.length) {
-    const won = await new Promise((resolve) => {
+    const freeWon = new Promise((resolve) => {
       let i = 0, pending = 0, done = false;
       const start = () => {
         if (done || i >= free.length) return;
@@ -216,9 +226,12 @@ export async function vaChat({ keys: keys0, sys, messages, models = {}, usePaid 
       };
       start();
     });
-    if (won) return { ok: true, provider: won.provider, ...won.out, errors };
+    const won = await Promise.race(paidWon ? [freeWon, paidWon] : [freeWon]);
+    if (won) { clearTimeout(paidTimer); return { ok: true, provider: won.provider, ...won.out, errors }; }
   }
-  for (const p of paid) {
+  clearTimeout(paidTimer);
+  if (paidEarly) { const res = await paidEarly; if (res.out) return { ok: true, provider: paid[0], ...res.out, errors }; }
+  for (const p of paidEarly ? paid.slice(1) : paid) {
     const res = await ask(p);
     if (res.out) return { ok: true, provider: p, ...res.out, errors };
     errors.push(res.error);
