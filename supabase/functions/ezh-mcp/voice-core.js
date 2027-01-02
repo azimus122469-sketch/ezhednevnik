@@ -4,6 +4,8 @@
 
 export const VA_PROVIDERS = {
   gemini:     { label: "Gemini",     url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: "gemini-3.8-flash" },
+  // тот же ключ Gemini, лёгкая модель: спрашиваем её параллельно, если основная задумалась
+  gemini_lite: { label: "Gemini Lite", url: "", model: "gemini-3.5-flash-lite", sameKey: "gemini" },
   groq:       { label: "Groq",       url: "https://api.groq.com/openai/v1/chat/completions",                         model: "openai/gpt-oss-120b" },
   cerebras:   { label: "Cerebras",   url: "https://api.cerebras.ai/v1/chat/completions",                             model: "gpt-oss-120b" },
   mistral:    { label: "Mistral",    url: "https://api.mistral.ai/v1/chat/completions",                              model: "mistral-small-latest" },
@@ -12,6 +14,7 @@ export const VA_PROVIDERS = {
 };
 // порядок: сначала бесплатные, платный OpenAI последним
 export const VA_ORDER = ["gemini", "groq", "cerebras", "mistral", "openrouter", "openai"];
+const VA_CHAT_ORDER = ["gemini", "gemini_lite", "groq", "cerebras", "mistral", "openrouter", "openai"];
 
 // голоса, которые Зик выбирал для Иви, и ближайшие голоса Gemini TTS (по описанию Google)
 export const VA_VOICES = {
@@ -107,12 +110,15 @@ function vaGeminiContents(messages) {
   }
   return out;
 }
-const VA_THINK = [{ thinkingLevel: "minimal" }, { thinkingBudget: 0 }, null];
+// 3.8 Flash отвечает 400 на thinkingLevel "minimal", поэтому начинаем с "low"; что сработало — запоминаем по модели
+const VA_THINK = [{ thinkingLevel: "low" }, { thinkingBudget: 0 }, null];
+const VA_THINK_OK = {};
 async function vaGemini(key, model, sys, messages, fetchFn, signal, json = true) {
   const url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
   const headers = { "x-goog-api-key": key, "Content-Type": "application/json" };
   let r = null, t = "";
-  for (const th of VA_THINK) {
+  const order = model in VA_THINK_OK ? [VA_THINK_OK[model], ...VA_THINK.filter((x) => x !== VA_THINK_OK[model])] : VA_THINK;
+  for (const th of order) {
     const gc = { temperature: 0.2 };
     if (json) gc.responseMimeType = "application/json";
     if (th) gc.thinkingConfig = th;
@@ -120,6 +126,7 @@ async function vaGemini(key, model, sys, messages, fetchFn, signal, json = true)
     if (sys) body.systemInstruction = { parts: [{ text: sys }] };
     r = await fetchFn(url, { method: "POST", headers, body: JSON.stringify(body), signal });
     t = await r.text();
+    if (r.ok) { VA_THINK_OK[model] = th; break; }
     if (!(r.status === 400 && th)) break;
   }
   if (!r.ok) return { error: "HTTP " + r.status + " " + t.slice(0, 160) };
@@ -134,7 +141,7 @@ async function vaOne(p, key, model, sys, messages, fetchFn, timeoutMs) {
   const ac = new AbortController();
   const tm = setTimeout(() => ac.abort(), timeoutMs);
   try {
-    if (p === "gemini") {
+    if (p.startsWith("gemini")) {
       const g = await vaGemini(key, model, sys, vaGeminiContents(messages), fetchFn, ac.signal);
       if (g.error) return { error: p + ": " + g.error };
       const out = vaParseReply(g.text);
@@ -184,9 +191,11 @@ export function vaErrorText(errors) {
 
 /* Бесплатные поставщики идут «внахлёст»: если первый молчит hedgeMs, параллельно спрашиваем следующего
    и берём первый нормальный ответ. Платный только когда все бесплатные не ответили. */
-export async function vaChat({ keys, sys, messages, models = {}, usePaid = true, fetchFn = fetch, timeoutMs = 20000, hedgeMs = 6000 }) {
+export async function vaChat({ keys: keys0, sys, messages, models = {}, usePaid = true, fetchFn = fetch, timeoutMs = 20000, hedgeMs = 4000 }) {
   const errors = [];
-  const have = VA_ORDER.filter((p) => keys && keys[p]);
+  const keys = { ...(keys0 || {}) };
+  if (keys.gemini && !keys.gemini_lite) keys.gemini_lite = keys.gemini;
+  const have = VA_CHAT_ORDER.filter((p) => keys[p]);
   const free = have.filter((p) => !VA_PROVIDERS[p].paid);
   const paid = have.filter((p) => VA_PROVIDERS[p].paid && usePaid);
   const ask = (p) => vaOne(p, keys[p], models[p] || VA_PROVIDERS[p].model, sys, messages, fetchFn, timeoutMs);

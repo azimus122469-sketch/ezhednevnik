@@ -3214,7 +3214,7 @@ async function vaThink(audio){
   VA.busy=false; if(g!==VA.gen) return;
   if(r&&r.transcript&&audio){ vaBubble("user",r.transcript); VA.msgs.push({role:"user",content:r.transcript}); }
   if(!r||!r.ok){ const m=(r&&r.message)||"Не получилось. Попробуй ещё раз."; vaBubble("assistant",m); vaStatus(""); await vaSay(m,true); return; }
-  const pv=document.getElementById("vaProv"); if(pv) pv.textContent=r.provider?({gemini:"Gemini",groq:"Groq",cerebras:"Cerebras",mistral:"Mistral",openrouter:"OpenRouter",openai:"OpenAI",demo:"демо: Claude"}[r.provider]||r.provider):"";
+  const pv=document.getElementById("vaProv"); if(pv) pv.textContent=r.provider?({gemini:"Gemini",gemini_lite:"Gemini Lite",groq:"Groq",cerebras:"Cerebras",mistral:"Mistral",openrouter:"OpenRouter",openai:"OpenAI",demo:"демо: Claude"}[r.provider]||r.provider):"";
   VA.msgs.push({role:"assistant",content:JSON.stringify({say:r.say||"",stage:r.stage,draft:r.draft||{}})});
   if(r.stage==="cancel"){ vaReset(r.say||"Хорошо, отменил. Что вносим?"); return; }
   const d=vaNorm(r.draft); VA.draft=(d.kind||d.amount)?d:null;
@@ -3286,6 +3286,7 @@ async function vaSay(text,plain){
 }
 
 /* ---- голос: слушаем ---- */
+const VA_SILENCE_MS=5000; // столько тишины после слов — и фраза уходит помощнику
 function vaAutoListen(){ if(!VA.open||VA.busy||VA.speaking) return; const dm=vaDemo(); if(dm&&dm.needsTap){ vaStatus("Нажми микрофон и говори"); return; } vaListen(); }
 function vaStopListen(){ const r=VA.rec; VA.rec=null; VA.listening=false; if(r){ try{ r.cancel=true; r.stop(); }catch(e){} } vaStatus(""); }
 function vaMicTap(){
@@ -3307,16 +3308,38 @@ function vaListen(){
   }
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(SR){
-    let rec; try{ rec=new SR(); }catch(e){ return vaRecord(); }
-    rec.lang="ru-RU"; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=1;
-    let fin="", live=null;
-    rec.onspeechstart=()=>vaHeard();
-    rec.onresult=ev=>{ vaHeard(); let interim=""; for(let i=ev.resultIndex;i<ev.results.length;i++){ const x=ev.results[i]; if(x.isFinal) fin+=x[0].transcript; else interim+=x[0].transcript; }
-      if(!live){ live=vaBubble("user","…"); live&&live.classList.add("live"); } if(live) live.textContent=(fin+" "+interim).trim()||"…"; };
-    rec.onerror=ev=>{ if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){ VA.noSR=true; vaStatus("Нет доступа к микрофону: разреши его в настройках браузера или пиши текстом"); } };
-    rec.onend=()=>{ if(live) live.remove(); const was=VA.rec===rec; VA.listening=false; if(was) VA.rec=null;
-      if(rec.cancel) return; vaStatus(""); const t=fin.trim(); if(t) vaUser(t); else vaStatus("Нажми микрофон и говори"); };
-    try{ rec.start(); VA.rec=rec; VA.listening=true; vaStatus("Слушаю…"); live=vaBubble("user","Слушаю…"); live&&live.classList.add("live"); }catch(e){ vaStatus("Нажми микрофон и говори"); }
+    /* Длинная запись: браузер сам обрывает распознавание на паузе, поэтому перезапускаем его,
+       пока человек не нажмёт кнопку, не скажет «отправляй»/«готово» или не пройдёт 5 минут. Текст копится. */
+    const st={fin:"",cancel:false,done:false,rec:null,t0:Date.now(),fails:0,live:null};
+    const draw=(interim)=>{ if(!st.live){ st.live=vaBubble("user","…"); st.live&&st.live.classList.add("live"); }
+      if(st.live) st.live.textContent=(st.fin+" "+(interim||"")).trim()||"Слушаю…"; };
+    const end=()=>{ if(st.done) return; st.done=true; clearInterval(st.tick); if(st.live) st.live.remove();
+      VA.listening=false; if(VA.rec===st) VA.rec=null; vaStatus("");
+      if(st.cancel) return; const t=st.fin.replace(/\s+/g," ").trim(); if(t) vaUser(t); else vaStatus("Нажми микрофон и говори"); };
+    st.finish=()=>{ st.done?0:(st.stopping=true); try{ st.rec&&st.rec.stop(); }catch(e){ end(); } setTimeout(()=>{ if(!st.done) end(); },1500); };
+    st.stop=()=>{ st.cancel=true; try{ st.rec&&st.rec.stop(); }catch(e){} end(); };
+    const one=()=>{
+      let rec; try{ rec=new SR(); }catch(e){ if(!st.fin) return vaRecord(); return end(); }
+      st.rec=rec; rec.lang="ru-RU"; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=1;
+      rec.onspeechstart=()=>vaHeard();
+      rec.onresult=ev=>{ vaHeard(); st.fails=0; st.heard=Date.now(); let interim="";
+        for(let i=ev.resultIndex;i<ev.results.length;i++){ const x=ev.results[i]; if(x.isFinal) st.fin+=" "+x[0].transcript; else interim+=x[0].transcript; }
+        const m=st.fin.match(/^(.*?)[\s,.]*(?:отправляй|отправь|готово)[\s.!]*$/i);
+        if(m){ st.fin=m[1]; draw(""); st.finish(); return; }
+        draw(interim); };
+      rec.onerror=ev=>{ if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){ VA.noSR=true; st.cancel=true;
+          vaStatus("Нет доступа к микрофону: разреши его в настройках браузера или пиши текстом"); }
+        else if(ev.error!=="no-speech"&&ev.error!=="aborted") st.fails++; };
+      rec.onend=()=>{ if(st.done) return;
+        if(st.cancel||st.stopping||Date.now()-st.t0>=300000||st.fails>=3||!VA.open) return end();
+        setTimeout(()=>{ if(!st.done) one(); },120); };   // пауза — не конец: слушаем дальше
+      try{ rec.start(); }catch(e){ end(); }
+    };
+    VA.rec=st; VA.listening=true; vaStatus("Слушаю…"); draw("");
+    st.tick=setInterval(()=>{ if(st.done) return; const s=Math.floor((Date.now()-st.t0)/1000);
+      const l=document.getElementById("vaMicLbl"); if(l&&VA.listening) l.textContent="● Запись "+Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+". Нажми, скажи «отправляй» или помолчи 5 с";
+      if(s>=300||(st.heard&&st.fin.trim()&&Date.now()-st.heard>VA_SILENCE_MS)) st.finish(); },1000);
+    one();
     return;
   }
   vaRecord();
@@ -3326,7 +3349,7 @@ async function vaRecord(){
   if(!navigator.mediaDevices||!window.MediaRecorder){ vaStatus("Голос здесь недоступен: напиши текстом"); return; }
   let stream; try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }catch(e){ vaStatus("Нет доступа к микрофону: разреши его в настройках браузера"); return; }
   const mime=["audio/webm;codecs=opus","audio/mp4","audio/webm","audio/ogg"].find(x=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(x))||"";
-  let r; try{ r=new MediaRecorder(stream,mime?{mimeType:mime}:undefined); }catch(e){ stream.getTracks().forEach(x=>x.stop()); vaStatus("Голос здесь недоступен: напиши текстом"); return; }
+  let r; try{ r=new MediaRecorder(stream,Object.assign({audioBitsPerSecond:24000},mime?{mimeType:mime}:{})); }catch(e){ try{ r=new MediaRecorder(stream,mime?{mimeType:mime}:undefined); }catch(e2){ stream.getTracks().forEach(x=>x.stop()); vaStatus("Голос здесь недоступен: напиши текстом"); return; } }
   const chunks=[], t0=Date.now(), st={cancel:false,stop:()=>{ if(r.state!=="inactive") r.stop(); },finish:()=>{ if(r.state!=="inactive") r.stop(); }};
   r.ondataavailable=ev=>{ if(ev.data&&ev.data.size) chunks.push(ev.data); };
   r.onstop=async()=>{ stream.getTracks().forEach(x=>x.stop()); clearTimeout(st.tm); VA.listening=false; if(VA.rec===st) VA.rec=null; vaStatus("");
@@ -3335,7 +3358,7 @@ async function vaRecord(){
     if(Date.now()-t0<700||blob.size<800){ vaStatus("Слишком коротко: нажми микрофон и скажи ещё раз"); return; }
     vaThink({audio:await blobB64(blob),mime:blob.type}); };
   r.start(); VA.rec=st; VA.listening=true; vaStatus("Говори… Нажми микрофон ещё раз, когда закончишь");
-  st.tm=setTimeout(()=>st.stop(),30000);
+  st.tm=setTimeout(()=>st.stop(),300000);
 }
 
 /* ---- настройки помощника ---- */

@@ -1078,7 +1078,9 @@ async function handleVoice(req: Request) {
   }
   const today = /^\d{4}-\d{2}-\d{2}$/.test(String(b?.today || "")) ? String(b.today) : new Date(Date.now() + TZ_H * 3600e3).toISOString().slice(0, 10);
   const sys = vaSystemPrompt({ today, name: settings?.owner_name || OWNER_NAME, rel, cats, style: settings?.ai_style || "" });
+  const t0 = Date.now();
   const r = await vaChat({ keys, sys, messages: msgs, models: VOICE_MODELS(), usePaid: settings?.ai_paid !== false });
+  console.log("voice: ai", r.ok ? r.provider : "none", (Date.now() - t0) + "ms", audio ? "audio" : "text", JSON.stringify(r.errors || []).slice(0, 300));
   if (!r.ok) {
     console.log("voice: all providers failed", JSON.stringify(r.errors || []).slice(0, 800));
     return json({ ok: false, error: r.error, transcript, message: r.error === "no_keys" ? "Есть только платный ключ, а платный выключен в настройках." : "ИИ не ответил ни по одному ключу: " + (vaErrorText(r.errors) || "причина неизвестна") + "." });
