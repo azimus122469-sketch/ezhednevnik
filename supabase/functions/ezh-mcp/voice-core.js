@@ -94,13 +94,52 @@ function vaShape(o) {
   return { say, stage, draft };
 }
 
-/* одна попытка у одного поставщика (OpenAI-совместимый вход).
-   Думание модели урезаем: из-за него Gemini отвечал 15–20 секунд. Если поставщик не понял настройку, пробуем без неё. */
-const VA_EFFORT = { gemini: ["minimal", "low"], groq: ["low"], cerebras: ["low"], openai: ["low"] };
+/* Gemini через свой родной вход (тот же, что у озвучки): OpenAI-совместимый вход отвечал 15–20 с и дольше.
+   Думание выключаем: сначала thinkingLevel, потом thinkingBudget, потом без настройки. */
+function vaGeminiContents(messages) {
+  const out = [];
+  for (const m of messages) {
+    const role = m.role === "assistant" ? "model" : "user";
+    if (!out.length && role === "model") continue; // разговор должен начинаться с пользователя
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.parts[0].text += "\n" + m.content;
+    else out.push({ role, parts: [{ text: m.content }] });
+  }
+  return out;
+}
+const VA_THINK = [{ thinkingLevel: "minimal" }, { thinkingBudget: 0 }, null];
+async function vaGemini(key, model, sys, messages, fetchFn, signal, json = true) {
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
+  const headers = { "x-goog-api-key": key, "Content-Type": "application/json" };
+  let r = null, t = "";
+  for (const th of VA_THINK) {
+    const gc = { temperature: 0.2 };
+    if (json) gc.responseMimeType = "application/json";
+    if (th) gc.thinkingConfig = th;
+    const body = { contents: messages, generationConfig: gc };
+    if (sys) body.systemInstruction = { parts: [{ text: sys }] };
+    r = await fetchFn(url, { method: "POST", headers, body: JSON.stringify(body), signal });
+    t = await r.text();
+    if (!(r.status === 400 && th)) break;
+  }
+  if (!r.ok) return { error: "HTTP " + r.status + " " + t.slice(0, 160) };
+  let d = null; try { d = JSON.parse(t); } catch { return { error: "не JSON" }; }
+  const parts = d?.candidates?.[0]?.content?.parts || [];
+  return { text: parts.filter((x) => !x.thought).map((x) => x.text || "").join("") };
+}
+
+/* одна попытка у одного поставщика */
+const VA_EFFORT = { groq: ["low"], cerebras: ["low"], openai: ["low"] };
 async function vaOne(p, key, model, sys, messages, fetchFn, timeoutMs) {
   const ac = new AbortController();
   const tm = setTimeout(() => ac.abort(), timeoutMs);
   try {
+    if (p === "gemini") {
+      const g = await vaGemini(key, model, sys, vaGeminiContents(messages), fetchFn, ac.signal);
+      if (g.error) return { error: p + ": " + g.error };
+      const out = vaParseReply(g.text);
+      return out ? { out } : { error: p + ": ответ не по формату" };
+    }
     const headers = { Authorization: "Bearer " + key, "Content-Type": "application/json" };
     if (p === "openrouter") { headers["X-Title"] = "Ezhednevnik"; }
     const efforts = [...(VA_EFFORT[p] || []), null];
@@ -122,6 +161,25 @@ async function vaOne(p, key, model, sys, messages, fetchFn, timeoutMs) {
   } catch (e) {
     return { error: p + ": " + (e && e.name === "AbortError" ? "долго не отвечал" : String(e && e.message || e)) };
   } finally { clearTimeout(tm); }
+}
+
+/* понятная причина по каждому ключу, без самих ключей: «OpenAI — ключ не принят» */
+export function vaErrorText(errors) {
+  const seen = new Set(), parts = [];
+  for (const e of errors || []) {
+    const m = String(e).match(/^(\w+):\s*(.*)$/s); if (!m) continue;
+    const p = m[1], rest = m[2];
+    if (seen.has(p)) continue; seen.add(p);
+    const name = (VA_PROVIDERS[p] && VA_PROVIDERS[p].label.replace(/ \(платный\)/, "")) || p;
+    let why = "не ответил";
+    if (/HTTP 40[13]/.test(rest)) why = "ключ не принят, вставь его заново";
+    else if (/HTTP 429/.test(rest)) why = "лимит исчерпан, попробуй позже";
+    else if (/HTTP 404/.test(rest)) why = "модель недоступна для этого ключа";
+    else if (/долго/.test(rest)) why = "не успел ответить";
+    else if (/HTTP 5\d\d/.test(rest)) why = "сервис сейчас сбоит";
+    parts.push(name + " — " + why);
+  }
+  return parts.join("; ");
 }
 
 /* Бесплатные поставщики идут «внахлёст»: если первый молчит hedgeMs, параллельно спрашиваем следующего
@@ -198,18 +256,11 @@ function pcmToWavB64(b64, rate) {
 export async function vaTranscribe({ keys, audio, mime, fetchFn = fetch }) {
   if (keys.gemini) {
     try {
-      const r = await fetchFn("https://generativelanguage.googleapis.com/v1beta/models/" + VA_PROVIDERS.gemini.model + ":generateContent", {
-        method: "POST", headers: { "x-goog-api-key": keys.gemini, "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ role: "user", parts: [
-          { text: "Расшифруй запись дословно по-русски. Верни только текст, без пояснений." },
-          { inlineData: { mimeType: String(mime || "audio/webm").split(";")[0], data: audio } },
-        ] }] }),
-      });
-      if (r.ok) {
-        const d = await r.json();
-        const t = (d?.candidates?.[0]?.content?.parts || []).map((x) => x.text || "").join("").trim();
-        if (t) return t.slice(0, 1000);
-      }
+      const g = await vaGemini(keys.gemini, VA_PROVIDERS.gemini.model, "Расшифруй запись дословно по-русски. Верни только текст, без пояснений.", [{ role: "user", parts: [
+        { inlineData: { mimeType: String(mime || "audio/webm").split(";")[0], data: audio } },
+      ] }], fetchFn, undefined, false);
+      const t = String(g.text || "").trim();
+      if (t) return t.slice(0, 1000);
     } catch { /* следующий */ }
   }
   if (keys.groq) {
@@ -230,5 +281,32 @@ export function vaRelCats(cats) {
   const out = [];
   (cats || []).forEach((c) => { if (/реализ/i.test(c)) return; const k = c === "Машина" ? "Транспорт" : c; if (!out.includes(k)) out.push(k); });
   if (!out.includes("Транспорт")) out.splice(Math.max(0, out.indexOf("Такси")), 0, "Транспорт");
+  return out;
+}
+
+/* проверка ключей без трат: только список моделей / сведения о ключе. Ключи не возвращаются. */
+const VA_CHECK = {
+  gemini: (k) => ["https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", { "x-goog-api-key": k }],
+  groq: (k) => ["https://api.groq.com/openai/v1/models", { Authorization: "Bearer " + k }],
+  cerebras: (k) => ["https://api.cerebras.ai/v1/models", { Authorization: "Bearer " + k }],
+  mistral: (k) => ["https://api.mistral.ai/v1/models", { Authorization: "Bearer " + k }],
+  openrouter: (k) => ["https://openrouter.ai/api/v1/key", { Authorization: "Bearer " + k }],
+  openai: (k) => ["https://api.openai.com/v1/models", { Authorization: "Bearer " + k }],
+};
+export async function vaCheckKeys(keys, fetchFn = fetch) {
+  const out = {};
+  await Promise.all(Object.keys(keys || {}).filter((p) => VA_CHECK[p]).map(async (p) => {
+    const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 8000);
+    try {
+      const [url, headers] = VA_CHECK[p](keys[p]);
+      const r = await fetchFn(url, { headers, signal: ac.signal });
+      out[p] = r.ok ? { ok: true, why: "работает" }
+        : r.status === 401 || r.status === 403 ? { ok: false, why: "ключ не принят" }
+        : r.status === 429 ? { ok: true, why: "работает, но сейчас лимит" }
+        : { ok: false, why: "не проверился (код " + r.status + ")" };
+    } catch (e) {
+      out[p] = { ok: false, why: e && e.name === "AbortError" ? "не ответил за 8 секунд" : "нет связи" };
+    } finally { clearTimeout(tm); }
+  }));
   return out;
 }

@@ -750,15 +750,21 @@
   .vactl .aigo{padding:0 14px;min-height:44px}
   .vabig{align-self:center;width:76px;height:76px;border-radius:50%;border:none;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;
     box-shadow:0 6px 18px color-mix(in srgb,var(--blue) 40%,transparent)}
-  .vabig.rec{background:var(--red);animation:aipulse 1.1s ease-in-out infinite}
+  .vabig.rec{background:var(--red);animation:varing 1.2s ease-out infinite}
+  .vabig.rec.heard{transform:scale(1.08)}
   .vabig.busy{opacity:.55}
+  .vabig.say{animation:aipulse 1.4s ease-in-out infinite}
+  @keyframes varing{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--red) 60%,transparent)}100%{box-shadow:0 0 0 24px color-mix(in srgb,var(--red) 0%,transparent)}}
+  .vamlbl{text-align:center;font-size:13.5px;font-weight:600;color:var(--ink-soft);margin-top:8px;min-height:18px}
+  .vamlbl.rec{color:var(--red)}
+  .vakchk{font-size:12.5px;margin-left:6px;font-weight:600} .vakchk.ok{color:var(--green)} .vakchk.bad{color:var(--red)}
   .vabig:focus-visible,.vasnd:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
   .vakey .two{display:flex;gap:6px;align-items:center} .vakey .two input{flex:1;min-width:0}
   .vaok{font-weight:500;color:var(--green);font-size:12.5px;margin-left:6px}
   .chk{display:flex;gap:8px;align-items:center;font-size:14px;margin:10px 0 2px;cursor:pointer}
   .chk input{width:20px;height:20px}
   body.vaopen{overflow:hidden}
-  @media (prefers-reduced-motion:reduce){.vabig.rec{animation:none}}
+  @media (prefers-reduced-motion:reduce){.vabig.rec,.vabig.say{animation:none}}
 </style>
 </head>
 <body class="sheet-paper">
@@ -3021,6 +3027,7 @@ const VA_KEYS=[
   ["openrouter","OpenRouter","бесплатные модели, запасной. openrouter.ai"],
   ["openai","OpenAI (платный)","тратит деньги, идёт последним. platform.openai.com"]
 ];
+const VA_KEY_PREFIX={openai:["sk-"],openrouter:["sk-or-"],groq:["gsk_"],cerebras:["csk-"],gemini:["AIza","AQ."]};
 const VA_GREET=["Привет! Готов внести данные. Что вносим?","Привет! Слушаю. Что записываем?","Готов внести данные. Что вносим?"];
 const VA_MON=["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
 let VA={open:false,msgs:[],draft:null,stage:"ask",busy:false,listening:false,speaking:false,sound:true,rec:null,player:null,keyList:null,gen:0};
@@ -3125,7 +3132,8 @@ function vaEnsureSheet(){
     '<div class="vastat" id="vaStat"></div>'+
     '<div class="vactl"><input id="vaText" placeholder="Или напиши здесь" autocomplete="off">'+
       '<button type="button" class="aigo" id="vaSend">Отправить</button></div>'+
-    '<button type="button" class="vabig" id="vaMicBig" aria-label="Говорить">'+ICO_MIC.replace(/width="20" height="20"/,'width="34" height="34"')+'</button>'+
+    '<button type="button" class="vabig" id="vaMicBig" aria-label="Говорить">'+VA_ICO_MIC+'</button>'+
+    '<div class="vamlbl" id="vaMicLbl" aria-live="polite">Нажми и говори</div>'+
   '</div>';
   document.body.appendChild(s);
   s.querySelector("#vaClose").onclick=vaClose;
@@ -3138,8 +3146,18 @@ function vaEnsureSheet(){
   return s;
 }
 function vaDrawSnd(){ const b=document.getElementById("vaSnd"); if(b) b.textContent=VA.sound?"Звук: вкл":"Звук: выкл"; }
+const VA_ICO_MIC=ICO_MIC.replace(/width="20" height="20"/,'width="34" height="34"');
+const VA_ICO_STOP='<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>';
 function vaStatus(t){ const e=document.getElementById("vaStat"); if(e) e.textContent=t||"";
-  const m=document.getElementById("vaMicBig"); if(m){ m.classList.toggle("rec",VA.listening); m.classList.toggle("busy",VA.busy); } }
+  const m=document.getElementById("vaMicBig"), l=document.getElementById("vaMicLbl");
+  if(m){ m.classList.toggle("rec",VA.listening); m.classList.toggle("busy",VA.busy); m.classList.toggle("say",VA.speaking&&!VA.listening);
+    if(!VA.listening) m.classList.remove("heard");
+    const want=VA.listening?"stop":"mic"; if(m.dataset.ico!==want){ m.dataset.ico=want; m.innerHTML=VA.listening?VA_ICO_STOP:VA_ICO_MIC; }
+    m.setAttribute("aria-label",VA.listening?"Закончить запись":"Говорить"); }
+  if(l){ l.classList.toggle("rec",VA.listening);
+    l.textContent=VA.listening?(m&&m.classList.contains("heard")?"● Слышу тебя. Нажми, когда закончишь":"● Идёт запись. Говори")
+      :VA.busy?"Думаю…":VA.speaking?"Говорю… нажми, чтобы перебить":"Нажми и говори"; } }
+function vaHeard(){ const m=document.getElementById("vaMicBig"); if(m&&VA.listening&&!m.classList.contains("heard")){ m.classList.add("heard"); vaStatus(document.getElementById("vaStat")?.textContent||""); } }
 function vaBubble(role,text){
   const l=document.getElementById("vaList"); if(!l) return null;
   const b=document.createElement("div"); b.className="cb"+(role==="user"?" me":""); b.textContent=text; l.appendChild(b);
@@ -3292,12 +3310,13 @@ function vaListen(){
     let rec; try{ rec=new SR(); }catch(e){ return vaRecord(); }
     rec.lang="ru-RU"; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=1;
     let fin="", live=null;
-    rec.onresult=ev=>{ let interim=""; for(let i=ev.resultIndex;i<ev.results.length;i++){ const x=ev.results[i]; if(x.isFinal) fin+=x[0].transcript; else interim+=x[0].transcript; }
+    rec.onspeechstart=()=>vaHeard();
+    rec.onresult=ev=>{ vaHeard(); let interim=""; for(let i=ev.resultIndex;i<ev.results.length;i++){ const x=ev.results[i]; if(x.isFinal) fin+=x[0].transcript; else interim+=x[0].transcript; }
       if(!live){ live=vaBubble("user","…"); live&&live.classList.add("live"); } if(live) live.textContent=(fin+" "+interim).trim()||"…"; };
     rec.onerror=ev=>{ if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){ VA.noSR=true; vaStatus("Нет доступа к микрофону: разреши его в настройках браузера или пиши текстом"); } };
     rec.onend=()=>{ if(live) live.remove(); const was=VA.rec===rec; VA.listening=false; if(was) VA.rec=null;
       if(rec.cancel) return; vaStatus(""); const t=fin.trim(); if(t) vaUser(t); else vaStatus("Нажми микрофон и говори"); };
-    try{ rec.start(); VA.rec=rec; VA.listening=true; vaStatus("Слушаю…"); }catch(e){ vaStatus("Нажми микрофон и говори"); }
+    try{ rec.start(); VA.rec=rec; VA.listening=true; vaStatus("Слушаю…"); live=vaBubble("user","Слушаю…"); live&&live.classList.add("live"); }catch(e){ vaStatus("Нажми микрофон и говори"); }
     return;
   }
   vaRecord();
@@ -3338,12 +3357,19 @@ function vaDrawKeys(box){
       '<div class="hint" style="margin:3px 0 0">'+escapeHtml(about)+'</div>';
     const inp=f.querySelector("input");
     f.querySelector('[data-a="save"]').onclick=async()=>{ const v=inp.value.trim(); if(v.length<10){ toast("Вставь ключ целиком"); return; }
+      const need=VA_KEY_PREFIX[id]; if(need&&!need.some(x=>v.startsWith(x))){ toast("Это не похоже на ключ "+name+": он начинается с "+need.join(" или ")); return; }
       try{ await api("/rest/v1/rpc/ai_key_set",{method:"POST",body:{p_provider:id,p_key:v}}); inp.value=""; toast("Ключ "+name+" сохранён"); vaLoadKeys(); }
       catch(e){ toast("Не сохранился: "+(e.message||"нет связи")); } };
     const del=f.querySelector('[data-a="del"]');
     if(del) del.onclick=async()=>{ try{ await api("/rest/v1/rpc/ai_key_set",{method:"POST",body:{p_provider:id,p_key:""}}); toast("Ключ убран"); vaLoadKeys(); }catch(e){ toast(e.message||"Нет связи"); } };
+    const ck=VA.keyCheck&&VA.keyCheck[id]; if(ck&&k){ const sp=document.createElement("span"); sp.className="vakchk "+(ck.ok?"ok":"bad"); sp.textContent=ck.why; f.querySelector("label").appendChild(sp); }
     box.appendChild(f);
   });
+  if(Object.keys(VA.keyList).length){ const cb=document.createElement("button"); cb.type="button"; cb.className="btn ghost"; cb.textContent=VA.keyChecking?"Проверяю…":"Проверить ключи"; cb.disabled=!!VA.keyChecking;
+    cb.onclick=async()=>{ VA.keyChecking=true; vaDrawKeys(box);
+      try{ const r=await api("/functions/v1/ezh-mcp/keys-check",{method:"POST",body:{}}); VA.keyCheck=(r&&r.results)||{}; }catch(e){ toast("Проверка не прошла: "+(e.message||"нет связи")); }
+      VA.keyChecking=false; vaDrawKeys(box); };
+    box.appendChild(cb); }
 }
 function vaSettingsBlock(){
   const s=S.settings, b=document.createElement("div"); b.className="block";

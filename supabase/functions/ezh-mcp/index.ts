@@ -1,7 +1,7 @@
 // Ежедневник: MCP-сервер и простой HTTP-вход для n8n.
 // Чтение: всё. Запись: только предложения (ai_actions), исполняет их владелец кнопкой «Одобрить» в приложении.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { vaChat, vaRelCats, vaSystemPrompt, vaTranscribe, vaTts, VA_ORDER } from "./voice-core.js";
+import { vaChat, vaCheckKeys, vaErrorText, vaRelCats, vaSystemPrompt, vaTranscribe, vaTts, VA_ORDER } from "./voice-core.js";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -1081,9 +1081,17 @@ async function handleVoice(req: Request) {
   const r = await vaChat({ keys, sys, messages: msgs, models: VOICE_MODELS(), usePaid: settings?.ai_paid !== false });
   if (!r.ok) {
     console.log("voice: all providers failed", JSON.stringify(r.errors || []).slice(0, 800));
-    return json({ ok: false, error: r.error, transcript, message: r.error === "no_keys" ? "Есть только платный ключ, а платный выключен в настройках." : "ИИ сейчас не ответил ни по одному ключу. Попробуй ещё раз через минуту." });
+    return json({ ok: false, error: r.error, transcript, message: r.error === "no_keys" ? "Есть только платный ключ, а платный выключен в настройках." : "ИИ не ответил ни по одному ключу: " + (vaErrorText(r.errors) || "причина неизвестна") + "." });
   }
   return json({ ok: true, transcript, say: r.say, stage: r.stage, draft: r.draft, provider: r.provider, rel, cats });
+}
+async function handleKeysCheck(req: Request) {
+  const uid = await userFromJwt(req);
+  if (!uid) return json({ ok: false, error: "auth" }, 401);
+  const { data } = await db.from("ai_keys").select("provider,secret").eq("user_id", uid);
+  const keys: Record<string, string> = {};
+  (data || []).forEach((r: any) => { if (VA_ORDER.includes(r.provider)) keys[r.provider] = r.secret; });
+  return json({ ok: true, results: await vaCheckKeys(keys) });
 }
 async function handleTts(req: Request) {
   const uid = await userFromJwt(req);
@@ -1107,6 +1115,7 @@ Deno.serve(async (req) => {
   if (path.endsWith("/parse") && req.method === "POST") return await handleParse(req);
   if (path.endsWith("/voice") && req.method === "POST") return await handleVoice(req);
   if (path.endsWith("/tts") && req.method === "POST") return await handleTts(req);
+  if (path.endsWith("/keys-check") && req.method === "POST") return await handleKeysCheck(req);
   if (path.endsWith("/bank") && req.method === "POST") return await handleBank(req);
   if (path.endsWith("/family") && req.method === "POST") return await handleFamily(req);
   const ctx = await authenticate(req);
